@@ -18,7 +18,7 @@ function Plan({ exp, state }) {
       {Object.entries(map.areas).map(([id, [x0, x1, z0, z1]]) => <rect key={id} className={`plan__room${state.room === id ? ' is-here' : ''}`} x={-x1} y={-z1} width={x1 - x0} height={z1 - z0} rx={map.round.includes(id) ? 1.6 : 0} onClick={() => exp.goRoom(id)} />)}
       <path className="plan__things" d={shape.things} />
       <g className="plan__walls">{map.walls.map((w) => <React.Fragment key={w.join()}>{wall(...w)}</React.Fragment>)}{map.back && <path d={map.back} />}</g>
-      {Object.keys(rooms).map((id) => <text key={id} x={-map.label[id][0]} y={-map.label[id][1]} className={state.room === id ? 'is-here' : ''}>{id === 'bath' ? 'Bath' : id === 'terrace' ? 'Terrace' : id === 'bedroom' ? 'Bedroom' : rooms[id].name.split(' ')[0]}</text>)}
+      {Object.keys(rooms).map((id) => <text key={id} x={-map.label[id][0]} y={-map.label[id][1]} className={state.room === id ? 'is-here' : ''}>{rooms[id].short || (id === 'bath' ? 'Bath' : id === 'terrace' ? 'Terrace' : id === 'bedroom' ? 'Bedroom' : rooms[id].name.split(' ')[0])}</text>)}
       <g ref={me} className="plan__me"><path d="M0 0L-2.1 -3.4A4 4 0 0 1 2.1 -3.4Z" /><circle r="0.42" /></g>
     </svg>
   );

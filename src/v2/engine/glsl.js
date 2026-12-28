@@ -102,7 +102,7 @@ float sunShadow(vec3 wp, vec3 n){
 export const BRDF = /* glsl */ `
 float D_GGX(float a2, float nh){ float d = nh * nh * (a2 - 1.) + 1.; return a2 / (AUR_PI * d * d); }
 float V_SmithFast(float a, float nv, float nl){ return .5 / mix(2. * nl * nv, nl + nv, a); }
-vec3 F_Sch(vec3 f0, float vh){ float f = pow(1. - vh, 5.); return f + f0 * (1. - f); }
+vec3 F_Sch(vec3 f0, float vh){ float f = pow(clamp(1. - vh, 0., 1.), 5.); return f + f0 * (1. - f); }
 /* analytic environment BRDF (Karis / Lazarov) */
 vec3 envBrdf(vec3 f0, float rough, float nv){
   vec4 r = rough * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04);

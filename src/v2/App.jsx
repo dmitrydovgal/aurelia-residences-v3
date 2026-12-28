@@ -8,7 +8,6 @@ import Story from './ui/Story.jsx';
 import Residences from './ui/Residences.jsx';
 import Walk from './ui/Walk.jsx';
 import Fallback from './ui/Fallback.jsx';
-import { assembleFlats } from './apartment/build.js';
 
 const EMPTY = { mode: 'load', block: 0, picking: false, hover: null, floor: null, room: null, hour: 1, visited: [], gliding: false };
 const none = () => () => {};
@@ -26,7 +25,7 @@ export default function App() {
   // the world is built once, behind the preloader
   useEffect(() => {
     let dead = false; const el = canvas.current; if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; window.scrollTo(0, 0);
-    (async () => { try { const flat = window.WebGL2RenderingContext ? assembleFlats() : null, { boot } = await import('./boot.js'); setProgress(0.06); const e = await boot(el, { flat, reduced: prefersReducedMotion(), onStep: (p) => setProgress(0.06 + p * 0.94) }); if (dead) return; setExp(e); setProgress(1); } catch (err) { console.error(err); if (!dead) setFailed(true); } })();
+    (async () => { try { const { boot } = await import('./boot.js'); setProgress(0.06); const e = await boot(el, { reduced: prefersReducedMotion(), onStep: (p) => setProgress(0.06 + p * 0.94) }); if (dead) return; setExp(e); setProgress(1); } catch (err) { console.error(err); if (!dead) setFailed(true); } })();
     return () => { dead = true; };
   }, []);
 

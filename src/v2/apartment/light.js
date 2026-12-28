@@ -8,7 +8,7 @@ const image = async (url) => createImageBitmap(await (await fetch(url)).blob(), 
 export function pack(rgbaA, rgbaB) { const n = rgbaA.length / 4, out = new Uint8Array(n * 6); let o = 0; for (const s of [rgbaA, rgbaB]) for (let c = 0; c < 3; c++) { let p = 0; for (let i = 0; i < n; i++) { const v = s[i * 4 + c]; out[o++] = (v - p) & 255; p = v; } } return out; }
 export function unpack(d) { const n = d.length / 6, A = new Uint8Array(n * 4), B = new Uint8Array(n * 4); let o = 0; for (const s of [A, B]) for (let c = 0; c < 3; c++) { let p = 0; for (let i = 0; i < n; i++) { p = (p + d[o++]) & 255; s[i * 4 + c] = p; } } return [A, B]; }
 
-/** id: classic, signature or penthouse */
+/** id: one of TYPES in homes.js */
 export async function loadLight(id) {
   const f = FILES(base() + id);
   try {

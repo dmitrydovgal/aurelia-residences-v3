@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { U } from '../engine/uniforms.js';
 import { Geo } from '../engine/geo.js';
 import { floorY, FLOORS, HOMES, LEVELS, outline, offsetPath, PATTERNS, patternOf, terraceDepth, crownEdge } from '../world/plan.js';
-import { homeOf, TYPES } from '../apartment/homes.js';
+import { homeOf, typeOf } from '../apartment/homes.js';
 import { Nav } from './nav.js';
 import { Walker, wrap } from './Walker.js';
 import { Curve, storyView } from './story.js';
@@ -18,9 +18,9 @@ export const roomPose = (rooms, id) => { const { eye, look } = rooms[id], dx = l
 export class Experience {
   constructor(engine, world, { reduced = false } = {}) {
     Object.assign(this, { engine, world, reduced }); this.apt = world.apartment; this.cam = engine.camera; this.cam.near = 0.08;
-    this.state = { mode: 'story', block: 0, picking: false, hover: null, floor: null, room: null, hour: 1, visited: [], gliding: false }; this.subs = new Set(); this.frames = new Set();
+    this.state = { mode: 'story', block: 0, picking: false, hover: null, floor: null, room: null, hour: 1, visited: [], gliding: false, preparing: null }; this.subs = new Set(); this.frames = new Set();
     this.u = 0; this.target = 0; this.view = {}; this.pointer = new THREE.Vector2(0, 0); this.sway = new THREE.Vector2(); this.fade = 0; this.fadeTo = 0; this.evening = 0; this.indoor = 0; this.drag = null; this.time = 0; this.wide = 1;
-    this.navs = Object.fromEntries(Object.entries(this.apt.flats).map(([id, f]) => [id, new Nav(f.data.blocks, TYPES[id].plan, f.spec.home)])); this.nav = this.navs.signature; this.walker = new Walker(this.nav, { reduced }); this.ray = new THREE.Raycaster(); this.#pickers(); this.#ring();
+    this.navs = {}; this.nav = null; this.walker = new Walker(null, { reduced }); this.ray = new THREE.Raycaster(); this.#pickers(); this.#ring();
     engine.onUpdate((dt) => this.update(dt));
   }
 
@@ -40,13 +40,17 @@ export class Experience {
     const g = new Geo(), ring = outline({ half: 9.5, front: 9.2, back: -12.6, rf: 4.6, rb: 3.4, arc: 8, step: 2 }); g.extrude(crownEdge().filter((_, i) => i % 2 === 0).map((q) => [q.x, q.z]), -0.55, 1.2, { bottom: true }).extrude(ring.map((q) => [q.x, q.z]), 1.2, 5.6); const m = new THREE.Mesh(g.build(), mat); m.geometry.computeBoundingSphere(); m.position.y = floorY(LEVELS.crown); m.userData.floor = LEVELS.crown; m.updateMatrixWorld(true); this.pickers.add(m);
   }
   floorAt(ndc) { this.ray.setFromCamera(ndc, this.cam); const h = this.ray.intersectObjects(this.pickers.children, false)[0]; return h ? h.object.userData.floor : null; }
-  hover(floor) { this.set({ hover: floor }); }
+  hover(floor) { this.set({ hover: floor }); this.#expect(floor); }
+  /** whoever looks at a floor for a moment may want to go there */
+  #expect(floor) { if (floor === this.expected) return; this.expected = floor; clearTimeout(this.expecting); if (floor !== null) this.expecting = setTimeout(() => this.apt.ready(typeOf(floor)).catch(() => {}), 220); }
 
   /* ---- into a flat ---- */
   /** open a storey and use the plan of the residence on it */
-  #open(floor) { this.apt.open(floor); this.home = homeOf(floor); this.nav = this.walker.nav = this.navs[this.home.id]; this.nav.setFloor(floor); }
+  #open(floor) { this.apt.open(floor); this.home = homeOf(floor); this.nav = this.walker.nav = this.navs[this.home.id] ||= new Nav(this.apt.data.blocks, this.home.plan, floor); this.nav.setFloor(floor); if (this.engine.quality.name !== 'low') for (const d of [-1, 1]) if (HOMES.includes(floor + d)) this.apt.fetch(typeOf(floor + d)).catch(() => {}); }
   enter(floor, room = 'living') {
     if (this.state.mode === 'walk') { this.changeFloor(floor); return; } if (this.state.mode !== 'story') return;
+    if (!this.apt.has(typeOf(floor))) { if (this.state.preparing === floor) return; this.set({ preparing: floor }); const done = () => this.state.preparing === floor && (this.set({ preparing: null }), true); this.apt.ready(typeOf(floor)).then(() => { if (done() && this.state.picking) this.enter(floor, room); }, (e) => { console.error(e); done(); }); return; }
+    this.set({ preparing: null }); this.apt.ready(typeOf(floor));
     this.#open(floor); const c = this.cam, y = floorY(floor), d = c.getWorldDirection(new V3()), end = roomPose(this.home.rooms, 'living'), p0 = c.position, yaw0 = Math.atan2(d.x, d.z), full = yaw0 < 0 ? yaw0 + 2 * Math.PI : yaw0;
     const K = [ // share of the flight, position, yaw, pitch, lens, picture shift
       [0, [p0.x, p0.y, p0.z], full, Math.asin(d.y), c.fov, this.engine.shift.x],
@@ -69,8 +73,8 @@ export class Experience {
     });
   }
 
-  changeFloor(floor) { if (this.state.mode !== 'walk' || floor === this.state.floor || this.dipping) return; this.walker.stop(); this.#dip(() => {
-    const was = this.home, w = this.walker; this.#open(floor); if (was === this.home) this.nav.settle(w.p); else { const r = roomPose(this.home.rooms, this.state.room || 'living'); w.place(r.x, r.z, r.yaw, r.pitch); this.nav.settle(w.p); } // another residence: the same kind of room
+  changeFloor(floor) { if (this.state.mode !== 'walk' || floor === this.state.floor || this.dipping) return; this.walker.stop(); const id = typeOf(floor); if (!this.apt.has(id)) this.waiting = true; this.apt.ready(id).catch((e) => { console.error(e); this.dipping = () => {}; }).then(() => { this.waiting = false; }); this.#dip(() => {
+    const was = this.home, w = this.walker; this.#open(floor); if (was === this.home) this.nav.settle(w.p); else { const id2 = this.state.room || 'living', r = roomPose(this.home.rooms, this.home.rooms[id2] ? id2 : 'bedroom'); w.place(r.x, r.z, r.yaw, r.pitch); this.nav.settle(w.p); } // another residence: the same kind of room
     this.set({ floor });
   }); }
   #dip(fn) { this.dipping = fn; this.fadeTo = 1; }
@@ -92,7 +96,7 @@ export class Experience {
     if (this.state.mode === 'story' && this.state.picking && this.mouse && !this.overUi) {
       // on the way to the card the floor stays lit, although the path crosses its neighbours; whoever stops on one of them means it
       const f = this.floorAt(n), x = e.clientX, y = e.clientY, p = this.last || { x, y }; clearTimeout(this.settle);
-      if (f === this.state.hover || this.state.hover === null || !this.holdHover?.(x, y, p, f !== null)) this.set({ hover: f });
+      if (f === this.state.hover || this.state.hover === null || !this.holdHover?.(x, y, p, f !== null)) this.hover(f);
       else if (f !== null) this.settle = setTimeout(() => { if (this.state.picking && !this.overUi) this.set({ hover: this.floorAt(this.pointer) ?? this.state.hover }); }, 180);
     }
     this.last = { x: e.clientX, y: e.clientY };
@@ -104,7 +108,7 @@ export class Experience {
   }
   click(e) {
     if (e.target.closest?.('[data-ui]') || this.state.mode !== 'story' || !this.state.picking) return; const f = this.floorAt(this.#ndc(e));
-    if (f === null) { if (!this.mouse) this.set({ hover: null }); return; } if (this.mouse || this.state.hover === f) this.enter(f); else this.set({ hover: f });
+    if (f === null) { if (!this.mouse) this.set({ hover: null }); return; } if (this.mouse || this.state.hover === f) this.enter(f); else this.hover(f);
   }
   key(e, down) {
     if (this.state.mode === 'flight' && down) { if (e.code === 'Escape' || e.code === 'Space') this.hurry(); return; } if (this.state.mode !== 'walk') return;
@@ -128,7 +132,7 @@ export class Experience {
   /* ---- every frame ---- */
   update(dt) {
     if (this.frozen) return; const { engine, cam, state } = this; this.time += dt; const reduce = this.reduced;
-    this.fade += clamp(this.fadeTo - this.fade, -dt * 2.4, dt * 3.2); if (this.fade >= 1 && this.dipping) { const f = this.dipping; this.dipping = null; f(); this.fadeTo = 0; } if (this.fade >= 1 && this.fadeTo === 1 && !this.dipping && this.flight?.kind !== 'in') this.fadeTo = 0;
+    this.fade += clamp(this.fadeTo - this.fade, -dt * 2.4, dt * 3.2); if (this.fade >= 1 && this.dipping && !this.waiting) { const f = this.dipping; this.dipping = null; f(); this.fadeTo = 0; } if (this.fade >= 1 && this.fadeTo === 1 && !this.dipping && this.flight?.kind !== 'in') this.fadeTo = 0;
     engine.post.grade.uFade.value = ss(0, 1, this.fade);
     if (this.state.mode === 'story') this.#story(dt); else if (this.state.mode === 'flight') this.#fly(dt); else this.#walk(dt);
     // the highlighted floor
@@ -148,7 +152,8 @@ export class Experience {
     const d = v.pos.distanceTo(v.look), side = new V3().subVectors(v.look, v.pos).cross(cam.up.set(0, 1, 0)).normalize(), t = this.time, k = calm * d * (hold ? 0.010 : 0.022);
     cam.position.copy(v.pos).addScaledVector(side, k * this.sway.x + calm * d * 0.004 * Math.sin(t * 0.23)); cam.position.y += k * 0.6 * this.sway.y + calm * d * 0.0025 * Math.sin(t * 0.31 + 1);
     cam.fov = this.fovOutside(v.fov); engine.shift.set(this.shiftFor(v.shift), 0); cam.lookAt(v.look); this.evening += (v.evening - this.evening) * (1 - Math.exp(-dt * (this.reduced ? 30 : 2.4))); engine.exposureBias = 1;
-    const block = Math.min(BLOCKS.length - 1, Math.floor(this.u + 1e-4)), picking = this.u > HOLD_RANGE[0] + 0.02 && this.u < HOLD_RANGE[1] - 0.02; this.set({ block, picking, ...(picking ? {} : { hover: null }) });
+    const block = Math.min(BLOCKS.length - 1, Math.floor(this.u + 1e-4)), picking = this.u > HOLD_RANGE[0] + 0.02 && this.u < HOLD_RANGE[1] - 0.02; this.set({ block, picking, ...(picking ? {} : { hover: null, preparing: null }) }); this.calm = Math.abs(this.target - this.u) < 0.003 ? (this.calm || 0) + dt : 0; // the first flat brings its shaders along: made while nobody scrolls
+    if ((this.u > 3.2 || (this.u > 0.1 && this.calm > 0.6)) && !this.fetched && this.engine.quality.name !== 'low') { this.fetched = true; (async () => { await this.apt.ready('signature').catch(() => {}); const left = ['signature', 'panorama', 'family', 'classic', 'loft', 'penthouse'], lane = async () => { while (left.length) await this.apt.fetch(left.shift()).catch(() => {}); }; lane(); if ((navigator.hardwareConcurrency || 4) > 5) lane(); })(); }
     if (this.apt.floor !== null && !hold) this.apt.open(null);
   }
 
@@ -169,7 +174,7 @@ export class Experience {
   }
 
   /** the eye adapts on the way in */
-  #exposure() { const y = this.apt.group.position.y, p = this.cam.position, q = { x: p.x, z: p.z }; const front = this.apt.plan.front, near = ss(front + 7.5, front - 1, p.z) * (this.apt.floor === null ? 0 : 1); this.near = near; return lerp(1, this.apt.exposureAt(q, this.evening), near * (Math.abs(p.y - y - 1.6) < 3 ? 1 : 0)); }
+  #exposure() { const y = (this.apt.floor === null ? 0 : floorY(this.apt.floor)), p = this.cam.position, q = { x: p.x, z: p.z }; const front = this.apt.plan.front, near = ss(front + 7.5, front - 1, p.z) * (this.apt.floor === null ? 0 : 1); this.near = near; return lerp(1, this.apt.exposureAt(q, this.evening), near * (Math.abs(p.y - y - 1.6) < 3 ? 1 : 0)); }
 
   #walk(dt) {
     const { walker: w, engine, cam } = this, y = floorY(this.state.floor); w.step(dt); const q = w.pose(this.pose ||= {}); cam.position.set(q.x, y + q.y, q.z); cam.up.set(0, 1, 0); cam.lookAt(q.x + q.dx, y + q.y + q.dy, q.z + q.dz);

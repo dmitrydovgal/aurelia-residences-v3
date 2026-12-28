@@ -37,7 +37,7 @@ export class Clouds {
         float h = (p.y - uLayer.x) / (uLayer.y - uLayer.x); if (h <= 0. || h >= 1.) return 0.;
         vec3 q = vec3(p.x + uTime * 1.9, p.y * 1.25 + uTime * .25, p.z + uTime * .8) / 350.;
         float big = texture(uVol, q * vec3(.55, .3, .55) + vec3(.13, .4, .71)).r, r = length(p.xz - vec2(10., 0.));
-        float cov = .80 + (big - .45) * 1.9 - .58 * exp(-r * r / 12500.) - .22 * smoothstep(400., 2400., r);   // the tower itself stands free
+        float cov = .68 + (big - .45) * 1.9 - 1.3 * exp(-r * r / 42000.) - .16 * smoothstep(700., 2600., r);   // the tower itself stands free
         cov = min(cov, .88) - (1. - uAmt) * .75; if (cov <= 0.) return 0.;
         float b = texture(uVol, q * vec3(1.35, 1.5, 1.35)).r, prof = smoothstep(0., .30, h) * (1. - smoothstep(.25, 1., h * (1.35 - .6 * big)));
         float d = b * prof - (1. - cov); if (d <= 0.) return 0.;

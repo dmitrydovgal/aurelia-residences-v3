@@ -24,7 +24,7 @@ const ring = (n, f) => Array.from({ length: n }, (_, i) => f(i / n * PI * 2));
 const round = (cx, cz, r, n = 48) => ring(n, (a) => [cx + Math.cos(a) * r, cz + Math.sin(a) * r]);
 
 /** fluted oak: half-round staves with a shadow between them. dir as in panels() */
-function flutes(k, dir, at, from, to, y0, y1, { pitch = 0.062, mat = 'smoke', seed = 1 } = {}) {
+export function flutes(k, dir, at, from, to, y0, y1, { pitch = 0.062, mat = 'smoke', seed = 1 } = {}) {
   const g = k.g(mat), r = rng(seed), n = Math.max(1, Math.round((to - from) / pitch)), w = (to - from) / n, s = dir === dir.toLowerCase() ? -1 : 1, x = dir.toLowerCase() === 'x', rows = [y0, y0 + 0.12, lerp(y0, y1, 0.33), lerp(y0, y1, 0.66), y1 - 0.12, y1];
   for (let i = 0; i < n; i++) { g.color(1, 1, 1, r()); const c = from + (i + 0.5) * w, R = w * 0.44, b = g.count, m = 6; for (const y of rows) for (let j = 0; j <= m; j++) { const a = -PI / 2 + PI * j / m, q = Math.sin(a) * R, o = Math.cos(a) * R * 0.62 + 0.006, nq = Math.sin(a), no = Math.cos(a); if (x) g.v(at + s * o, y, c + q, s * no, 0, nq, c + q, y); else g.v(c + q, y, at + s * o, nq, 0, s * no, c + q, y); }
     const flip = x ? s > 0 : s < 0; for (let e = 0; e + 1 < rows.length; e++) for (let j = 0; j < m; j++) { const a = b + e * (m + 1) + j; if (flip) g.quad(a, a + m + 1, a + m + 2, a + 1); else g.quad(a, a + 1, a + m + 2, a + m + 1); } }
@@ -102,7 +102,7 @@ function shell(k) {
 /* ------------------------------------------------------------ pieces of this flat only ------------------------------------------------------------ */
 
 /** sofa bent around a round table: centre of the curve at the origin, opening towards −x */
-function curvedSofa(k, R = 2.62, half = 0.98, mat = 'boucle') {
+export function curvedSofa(k, R = 2.62, half = 0.98, mat = 'boucle') {
   const D = 0.98, arcs = (r0, r1, y0, y1, a0, a1, { rad = 0.06, puff = 0.02, seed = 1, n = 40, m = mat } = {}) => { // a cushion bent along the curve
     const g = k.g(m), from = g.mark(), P = 28, w = (r1 - r0) / 2, h = (y1 - y0) / 2, rm = (r0 + r1) / 2, ym = (y0 + y1) / 2, e = 2 / 5.5, L = (a1 - a0) * rm, c = Math.min(rad, h * 0.9), S = []; // rings along the curve: closed cap, rounded edge, body, and back
     S.push([0, 0.001, c], [0, 0.5, c]); for (let i = 0; i <= 5; i++) { const q = i / 5 * PI / 2; S.push([c * (1 - Math.cos(q)), 1, c * (1 - Math.sin(q))]); } const body = S.length; for (let i = 1; i < n; i++) S.push([c + (L - 2 * c) * i / n, 1, 0]); for (let i = body - 1; i >= 0; i--) S.push([L - S[i][0], S[i][1], S[i][2]]);
@@ -115,7 +115,7 @@ function curvedSofa(k, R = 2.62, half = 0.98, mat = 'boucle') {
 }
 
 /** low round table of stone on a fluted drum */
-function drumStone(k, R, h, mat, base = 'bronze') { plate(k.g(mat), round(0, 0, R, 56), h - 0.03, h, { r: 0.008, seg: 0.08 }); const g = k.g(base), N = Math.round(R * 60), from = g.mark(), q = R * 0.62; g.patch(N * 4, 5, (u, v) => { const a = u * 2 * PI, r = q + 0.010 * Math.abs(Math.sin(u * N * PI)) ** 0.7; return [Math.cos(a) * r, v * (h - 0.03), Math.sin(a) * r]; }, { uv: (u, v) => [u * q * 6.28, v * h], wrapU: true, flip: true }); g.smooth(from, 1.2); k.block(0, 0, R * 1.8, R * 1.8); }
+export function drumStone(k, R, h, mat, base = 'bronze') { plate(k.g(mat), round(0, 0, R, 56), h - 0.03, h, { r: 0.008, seg: 0.08 }); const g = k.g(base), N = Math.round(R * 60), from = g.mark(), q = R * 0.62; g.patch(N * 4, 5, (u, v) => { const a = u * 2 * PI, r = q + 0.010 * Math.abs(Math.sin(u * N * PI)) ** 0.7; return [Math.cos(a) * r, v * (h - 0.03), Math.sin(a) * r]; }, { uv: (u, v) => [u * q * 6.28, v * h], wrapU: true, flip: true }); g.smooth(from, 1.2); k.block(0, 0, R * 1.8, R * 1.8); }
 
 /** concert grand in black lacquer, lid up. The keyboard looks towards −z, the straight side is −x */
 function piano(k) {
@@ -134,10 +134,10 @@ function piano(k) {
 }
 
 /** bronze arc lamp */
-function arcLamp(k, reach = 1.7, h = 2.15, power = 90) { const g = k.g('brass'); k.g('nero').cylinder(0.17, 0, 0.07, 40, { bevel: 0.006 }); const P = [[0, 0.07, 0], [0, 1.0, 0]]; for (let i = 1; i <= 18; i++) { const a = PI - i / 18 * PI * 0.80; P.push([reach * 0.55 + Math.cos(a) * reach * 0.55, 1.0 + Math.sin(a) * (h - 1.0), 0]); } g.tube(P, 0.011, 12); const e = P[P.length - 1]; k.at(e[0], e[1] - 0.10, 0, () => { k.g('bronze').lathe([{ r: 0.19, y: 0 }, { r: 0.185, y: 0.05 }, { r: 0.13, y: 0.13 }, { r: 0.03, y: 0.17 }, { r: 0.0001, y: 0.172 }], 40); k.g('glow').color(1, 1, 1, 0.7).disc(0.175, 0.03, 32, -1); k.spotLight([0, 0.022, 0], [0, -1, 0], 0.09, soft(power * 0.45), 0.85, 0.30); }); k.block(0, 0, 0.3, 0.3); }
+export function arcLamp(k, reach = 1.7, h = 2.15, power = 90) { const g = k.g('brass'); k.g('nero').cylinder(0.17, 0, 0.07, 40, { bevel: 0.006 }); const P = [[0, 0.07, 0], [0, 1.0, 0]]; for (let i = 1; i <= 18; i++) { const a = PI - i / 18 * PI * 0.80; P.push([reach * 0.55 + Math.cos(a) * reach * 0.55, 1.0 + Math.sin(a) * (h - 1.0), 0]); } g.tube(P, 0.011, 12); const e = P[P.length - 1]; k.at(e[0], e[1] - 0.10, 0, () => { k.g('bronze').lathe([{ r: 0.19, y: 0 }, { r: 0.185, y: 0.05 }, { r: 0.13, y: 0.13 }, { r: 0.03, y: 0.17 }, { r: 0.0001, y: 0.172 }], 40); k.g('glow').color(1, 1, 1, 0.7).disc(0.175, 0.03, 32, -1); k.spotLight([0, 0.022, 0], [0, -1, 0], 0.09, soft(power * 0.45), 0.85, 0.30); }); k.block(0, 0, 0.3, 0.3); }
 
 /** a cloud of glass globes on fine cords */
-function globes(k, list, ceil, power) { for (const [x, y, z, r] of list) k.at(x, 0, z, () => { const g = k.g('glow'); g.color(1, 1, 1, 0.34).lathe(Array.from({ length: 13 }, (_, i) => { const a = -PI / 2 + i / 12 * PI; return { r: Math.max(0.0001, Math.cos(a) * r), y: y + Math.sin(a) * r }; }), 28); k.g('brass').cylinder(r * 0.34, y + r * 0.93, y + r + 0.035, 20); k.g('black').tube([[0, y + r + 0.03, 0], [0, ceil, 0]], 0.0015, 5, { caps: false }); k.ballLight([0, y, 0], r, soft(power * (0.075 / r) ** 2)); }); }
+export function globes(k, list, ceil, power) { for (const [x, y, z, r] of list) k.at(x, 0, z, () => { const g = k.g('glow'); g.color(1, 1, 1, 0.34).lathe(Array.from({ length: 13 }, (_, i) => { const a = -PI / 2 + i / 12 * PI; return { r: Math.max(0.0001, Math.cos(a) * r), y: y + Math.sin(a) * r }; }), 28); k.g('brass').cylinder(r * 0.34, y + r * 0.93, y + r + 0.035, 20); k.g('black').tube([[0, y + r + 0.03, 0], [0, ceil, 0]], 0.0015, 5, { caps: false }); k.ballLight([0, y, 0], r, soft(power * (0.075 / r) ** 2)); }); }
 
 /* ------------------------------------------------------------ rooms ------------------------------------------------------------ */
 
@@ -168,10 +168,10 @@ function dining(k) {
   });
 }
 
-function kitchen(k) {
+export function kitchen(k, { ceil = PLOW } = {}) {
   k.in('kitchen', () => {
     /* wall of bronze and smoked oak with a lit niche of black stone */
-    const z0 = P21.wall[1], D = 0.64, T = PLOW - 0.004, a = -7.2, b = -3.72, n0 = -6.05, n1 = -4.55, at = (fn) => k.at(0, 0, z0, fn);
+    const z0 = P21.wall[1], D = 0.64, T = ceil - 0.004, a = -7.2, b = -3.72, n0 = -6.05, n1 = -4.55, at = (fn) => k.at(0, 0, z0, fn);
     at(() => {
       k.g('gap').box(a + 0.004, 0, 0, n0, T, D - 0.024).box(n1, 0, 0, b - 0.004, T, D - 0.024).box(n0, 0, 0, n1, 0.86, D - 0.024).box(n0, 1.62, 0, n1, T, D - 0.024);
       panels(k, 'Z', D - 0.022, a, n0, [1, 1], [0.08, 2.36, T], { mat: 'bronze', seed: 11 }); panels(k, 'Z', D - 0.022, n1, b, [1.35], [0.08, 0.62], { mat: 'bronze', seed: 12 }); panels(k, 'Z', D - 0.022, n1, b, [1], [1.92, 2.36, T], { mat: 'bronze', seed: 13 }); panels(k, 'Z', D - 0.022, n0, n1, [1, 1, 1], [0.08, 0.47, 0.855], { mat: 'panel', seed: 14 }); panels(k, 'Z', D - 0.022, n0, n1, [1, 1], [1.625, 2.36, T], { mat: 'bronze', seed: 15 });
@@ -190,7 +190,7 @@ function kitchen(k) {
       const s = k.g('brass'), y0 = h - t - 0.20, y1 = h - t; s.face(V(a0, y0, c1), V(a1, y0, c1), V(a1, y0, c0), V(a0, y0, c0), { seg: 0.1 }).face(V(a0, y0, c0), V(a1, y0, c0), V(a1, y1, c0), V(a0, y1, c0), { seg: 0.1 }).face(V(a1, y0, c1), V(a0, y0, c1), V(a0, y1, c1), V(a1, y1, c1), { seg: 0.1 }).face(V(a0, y0, c1), V(a0, y0, c0), V(a0, y1, c0), V(a0, y1, c1), { seg: 0.1 }).face(V(a1, y0, c0), V(a1, y0, c1), V(a1, y1, c1), V(a1, y1, c0), { seg: 0.1 }); k.at((a0 + a1) / 2, h, c1 + 0.06, () => tap(k, { h: 0.38, reach: 0.22 }), PI);
       k.g('gap').box(-L / 2 + t, 0, -W / 2 + 0.05, L / 2 - t, 0.08, 0.20).box(-L / 2 + t, 0.08, -W / 2 + 0.024, L / 2 - t, h - t - 0.001, 0.215, { skip: 'yYZ' }); k.in('kitchen', () => { panels(k, 'z', -W / 2 + 0.024, -L / 2 + t, L / 2 - t, [1, 1, 1, 1], [0.085, 0.47, h - t - 0.004], { seed: 21 }); flutes(k, 'Z', 0.215, -L / 2 + t, L / 2 - t, 0.004, h - t, { seed: 22 }); });
       k.g('darkglass').box(0.30, h, -0.46, 1.16, h + 0.005, 0.02, { bevel: 0.002, bseg: 1, seg: 0.12 }); k.at(0.0, h, 0.22, () => { vase(k, 'tall', 0.10, 0.34, 'stoneware', [0.30, 0.27, 0.25]); branches(k, { y: 0.29, h: 0.85, n: 7, seed: 97, leaves: 17, spread: 0.44, size: 0.085 }); }); k.at(-1.35, h, 0.15, () => vase(k, 'bowl', 0.17, 0.09, 'stoneware', [0.78, 0.73, 0.66])); k.at(1.36, h, 0.22, () => bookStack(k, 2, 2, 0.25, 0.19), 0.2); k.block(0, 0, L, W);
-      { const y = 2.02, a = 1.32; k.g('bronze').box(-a, y, -0.024, a, y + 0.05, 0.024, { bevel: 0.003, bseg: 1, seg: 0.2 }); for (const x of [-1.0, 1.0]) k.g('black').tube([[x, y + 0.05, 0], [x, PLOW, 0]], 0.0016, 5, { caps: false }).tube([[x, PLOW - 0.014, 0], [x, PLOW, 0]], 0.03, 20); k.g('glow').color(1, 1, 1, 0.8).box(-a + 0.012, y - 0.0012, -0.016, a - 0.012, y + 0.001, 0.016, { skip: 'Y' }); for (let i = 0; i < 4; i++) { const x = -a + (i + 0.5) * a / 2; k.rectLight([x, y - 0.003, 0], [a / 4, 0, 0], [0, 0, 0.014], clear(38)); k.rectLight([x, y + 0.053, 0], [-a / 4, 0, 0], [0, 0, 0.014], clear(24)); } }
+      { const y = 2.02, a = 1.32; k.g('bronze').box(-a, y, -0.024, a, y + 0.05, 0.024, { bevel: 0.003, bseg: 1, seg: 0.2 }); for (const x of [-1.0, 1.0]) k.g('black').tube([[x, y + 0.05, 0], [x, ceil, 0]], 0.0016, 5, { caps: false }).tube([[x, ceil - 0.014, 0], [x, ceil, 0]], 0.03, 20); k.g('glow').color(1, 1, 1, 0.8).box(-a + 0.012, y - 0.0012, -0.016, a - 0.012, y + 0.001, 0.016, { skip: 'Y' }); for (let i = 0; i < 4; i++) { const x = -a + (i + 0.5) * a / 2; k.rectLight([x, y - 0.003, 0], [a / 4, 0, 0], [0, 0, 0.014], clear(38)); k.rectLight([x, y + 0.053, 0], [-a / 4, 0, 0], [0, 0, 0.014], clear(24)); } }
     });
     for (const x of [-6.45, -5.72, -4.98, -4.25]) k.at(x, 0, 1.42, () => chair(k, { mat: 'leather', h: 0.665, back: 0.20, legs: 'black', foot: true }), PI);
   });
@@ -222,7 +222,7 @@ function bedroom(k) {
   });
 }
 
-function bathroom(k) {
+export function bathroom(k, { ceil = 2.92 } = {}) {
   k.in('bath', () => {
     /* vanity on the core side: black stone top, two bowls, a mirror washed with light; faces +x */
     k.at(-2.2, 0, -6.45, () => {
@@ -238,7 +238,7 @@ function bathroom(k) {
     k.at(-1.72, 0.10, -9.0, () => fig(k, { h: 1.7, seed: 103, r0: 0.21, ph: 0.38, stems: 3, leaves: 15, size: 0.32, mat: 'concrete', shape: 1 }));
     /* shower behind one sheet of glass */
     const zs = P21.wall[0], g = k.g('brass'); g.box(-0.706, 0, zs - 1.75, -0.694, 0.008, zs).box(-0.706, 2.292, zs - 1.75, -0.694, 2.30, zs).box(-0.706, 0, zs - 0.012, -0.694, 2.30, zs); k.g('gap').box(-2.05, 0.0005, zs - 0.30, -0.85, 0.002, zs - 0.24);
-    k.at(-1.45, 0, zs - 0.004, () => { const b = k.g('brass'); b.at(0, 2.905, 0.72, () => { b.box(-0.24, 0, -0.24, 0.24, 0.012, 0.24, { bevel: 0.002 }); }); b.at(0, 1.08, 0.0, () => b.box(-0.16, -0.03, 0.0, 0.16, 0.03, 0.05, { bevel: 0.008 })); b.tube([[0.42, 1.10, 0.03], [0.42, 1.95, 0.03]], 0.009, 10); b.tube([[0.12, 1.10, 0.05], [0.30, 0.85, 0.09], [0.42, 1.20, 0.08], [0.42, 1.66, 0.06]], 0.006, 8); b.at(0.42, 1.66, 0.05, () => b.cylinder(0.020, 0, 0.20, 16), 0, 0.5); }, PI);
+    k.at(-1.45, 0, zs - 0.004, () => { const b = k.g('brass'); b.at(0, ceil - 0.015, 0.72, () => { b.box(-0.24, 0, -0.24, 0.24, 0.012, 0.24, { bevel: 0.002 }); }); b.at(0, 1.08, 0.0, () => b.box(-0.16, -0.03, 0.0, 0.16, 0.03, 0.05, { bevel: 0.008 })); b.tube([[0.42, 1.10, 0.03], [0.42, 1.95, 0.03]], 0.009, 10); b.tube([[0.12, 1.10, 0.05], [0.30, 0.85, 0.09], [0.42, 1.20, 0.08], [0.42, 1.66, 0.06]], 0.006, 8); b.at(0.42, 1.66, 0.05, () => b.cylinder(0.020, 0, 0.20, 16), 0, 0.5); }, PI);
     k.block(-1.45, zs - 0.86, 1.52, 1.76);
     k.at(1.498, 0, -6.2, () => { const b = k.g('brass'); for (const x of [-0.32, 0.32]) b.tube([[x, 0.55, 0.075], [x, 1.80, 0.075]], 0.010, 12); for (const y of [0.62, 0.90, 1.18, 1.46, 1.74]) b.tube([[-0.32, y, 0.075], [0.32, y, 0.075]], 0.008, 10); for (const [x, y] of [[-0.32, 0.70], [0.32, 0.70], [-0.32, 1.68], [0.32, 1.68]]) b.tube([[x, y, 0], [x, y, 0.075]], 0.007, 8); k.at(-0.02, 1.748, 0.075, () => towel(k, 0.46, 0.52, { seed: 2 })); k.at(0.04, 1.188, 0.075, () => towel(k, 0.42, 0.40, { mat: 'linendark', seed: 5 })); }, -PI / 2); k.block(1.42, -6.2, 0.2, 0.7);
   });

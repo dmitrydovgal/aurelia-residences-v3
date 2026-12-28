@@ -166,7 +166,7 @@ export function podiumGlass(engine, floor = null) {
         room *= lit; room += envAt(N, ENV_MAX_LOD) * vec3(.13, .12, .11) * exp(-d * .35);
         room *= vec3(.66, .72, .70) * .75;
         vec2 tilt = (vTint.xy - .5) * .010, wav = (textureLod(uNoise, vUv * .11 + vTint.x * 7., 2.).rg - .5) * .016; vec3 n = normalize(N + Tn * (tilt.x + wav.x) + vec3(0., 1., 0.) * (tilt.y + wav.y));
-        float nv = max(dot(n, V), 1e-3), F = clamp((.05 + .95 * pow(1. - nv, 5.)) * 1.7 + .02, 0., 1.) * (1. - .45 * glow); vec3 R = reflect(-V, n);
+        float nv = clamp(dot(n, V), 1e-3, 1.), F = clamp((.05 + .95 * pow(1. - nv, 5.)) * 1.7 + .02, 0., 1.) * (1. - .45 * glow); vec3 R = reflect(-V, n);
         vec3 refl = mix(textureLod(uReflA, R, 0.).rgb, textureLod(uReflB, R, 0.).rgb, uEnvMix);
         // at street level the neighbours cover the horizon
         float occ = smoothstep(.30, .02, R.y) * smoothstep(40., 4., vWp.y); refl = mix(refl, envAt(normalize(vec3(R.x, .02, R.z)), 3.) * .20 + envAt(vec3(0., -1., 0.), 4.) * .5, occ * .75);

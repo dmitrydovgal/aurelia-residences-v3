@@ -26,7 +26,8 @@ export function soup({ tower, podium, crown }, flat) {
     for (const b of flat.spec.solids) if (b[1] > 1 || b[4] < 0 || b[3] < -2) box(...b); return { P: new Float32Array(P), M: new Uint32Array(M), mats };
   }
   for (const n of ['stone', 'soffit', 'paver']) { add(tower.meshes[n][0].geometry, st); add(tower.meshes[n][1].geometry, st, 3.6); } add(tower.meshes.rail[0].geometry, mat('rail-out', [0.2, 0.17, 0.14]));
-  box(-9.98, -0.6, -0.4, 9.98, 3.7, -0.2); box(-9.95, 3.12, -0.3, 9.95, 3.2, 11.4); box(-9.95, -0.3, -0.3, 9.95, -0.04, 11.4);
+  if (flat.spec.closed) for (const b of flat.spec.closed) box(...b);
+  else { box(-9.98, -0.6, -0.4, 9.98, 3.7, -0.2); box(-9.95, 3.12, -0.3, 9.95, 3.2, 11.4); box(-9.95, -0.3, -0.3, 9.95, -0.04, 11.4); }
   return { P: new Float32Array(P), M: new Uint32Array(M), mats };
 }
 
@@ -78,7 +79,7 @@ function smoothRects(img, vr, rects, S) {
 }
 
 export async function bakeApartment(engine, world, { id = 'signature', spp = 256, bounces = 6, save = true, log = console.log } = {}) {
-  const flat = world.apartment.flats[id], data = FLATS[id].build(), paused = engine.paused; engine.paused = true;
+  const flat = await world.apartment.ready(id), data = FLATS[id].build(), paused = engine.paused; engine.paused = true;
   const sky = [0, 1, 2].map((i) => panorama(engine, engine.reflections.cubes[i].texture)), m = sky.map(mean), day = m.map((a) => a.map((v, c) => +(v / m[0][c]).toFixed(4)));
   engine.sky.apply(0, 0); const s = U.uSunCol.value, sun = { dir: engine.sun, col: [s.r, s.g, s.b] };
   const tr = await Tracer.create(), sc = soup(world, flat), info = tr.scene(sc, sc.mats, data.lights, sky[0], sun), pts = samplePoints(data); log('bake', JSON.stringify(info), 'points', pts.Q.length / 8, 'sky', JSON.stringify(m), 'sun', JSON.stringify(sun.col));

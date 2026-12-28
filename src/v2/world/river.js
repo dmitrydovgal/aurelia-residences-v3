@@ -22,11 +22,11 @@ export class River {
           vec3 V = cameraPosition - vWp; float dist = length(V); V /= dist; vec2 p = vWp.xz; float t = uTime;
           vec2 w = (texture(uNoise, p * vec2(.0066, .0150) + vec2(t * .0011, t * .0016)).rg - .5) * .55 + (texture(uNoise, p * vec2(.021, .052) - vec2(t * .0032, -t * .0041)).gr - .5) * .85 + (texture(uNoise, p * vec2(.083, .190) + vec2(t * .010, t * .013)).rg - .5) * .95 + (texture(uNoise, p * vec2(.31, .62) + vec2(-t * .021, t * .027)).gr - .5) * .55;
           float calm = .50 + .50 * smoothstep(.38, .62, texture(uNoise, p * vec2(.0011, .0024) + t * .0002).r); float att = 1. / (1. + dist * .0016); w *= .24 * calm * att;
-          vec3 N = normalize(vec3(w.x, 1., w.y)); float nv = max(dot(N, V), .01), F = .02 + .98 * pow(1. - nv, 5.); F = min(F, .72);
+          vec3 N = normalize(vec3(w.x, 1., w.y)); float nv = clamp(dot(N, V), .01, 1.), F = .02 + .98 * pow(1. - nv, 5.); F = min(F, .72);
           vec3 R = reflect(-V, N); R.y = abs(R.y) + .02; R = normalize(R); vec3 sky = envAt(R, 1.2 + 1.2 * smoothstep(40., 900., dist));
           if (uMirK > 0.) { vec4 q = uMirM * vec4(vWp, 1.); vec2 uv = q.xy / q.w + vec2(w.x * .10, w.y * .34) ; vec3 a = textureLod(uMir, uv, 0.).rgb, b = textureLod(uMir, uv + vec2(0., w.y * .30 + .012), 0.).rgb, c = textureLod(uMir, uv - vec2(0., w.y * .22 + .010), 0.).rgb; vec3 m = (a + b + c) / 3.; m = clamp(m, 0., .995); m = m / (1. - max(m.r, max(m.g, m.b))) / uExposure; vec2 e = smoothstep(vec2(0.), vec2(.04), uv) * smoothstep(vec2(0.), vec2(.04), 1. - uv); sky = mix(sky, m, uMirK * e.x * e.y); }
           vec3 deep = vec3(.020, .028, .026) * (envAt(vec3(0., 1., 0.), ENV_MAX_LOD) * 1.1 + uSunCol * .20); vec3 col = mix(deep, sky, F);
-          vec3 H = normalize(uSunDir + V); float nh = max(dot(N, H), 0.); col += uSunCol * (D_GGX(.0018, nh) * .010 + D_GGX(.02, nh) * .012) * F * 6. * (.4 + .6 * att);
+          vec3 H = normalize(uSunDir + V); float nh = clamp(dot(N, H), 0., 1.); col += uSunCol * (D_GGX(.0018, nh) * .010 + D_GGX(.02, nh) * .012) * F * 6. * (.4 + .6 * att);
           gl_FragColor = finalize(col, vWp, 1.);
         }`,
     }));

@@ -29,8 +29,8 @@ export default function Residences({ exp, state, on }) {
         {s && <div data-ui className="fcard__in">
           <p className="fcard__top"><span className="label">{s.home.name}</span><b>{s.floor}</b></p>
           <p className="fcard__line">{s.home.line}</p>
-          <dl><div><dt>Residence</dt><dd>{s.area} m²</dd></div><div><dt>Terrace</dt><dd>{s.terrace} m²</dd></div><div><dt>{s.home.id === 'penthouse' ? 'Pool' : 'Rooms'}</dt><dd>{s.home.id === 'penthouse' ? '11.4 × 2.5 m' : 5}</dd></div><div><dt>Above the river</dt><dd>{s.height} m</dd></div></dl>
-          <button className="fcard__go" onClick={() => exp.enter(s.floor)}>Step inside<i aria-hidden="true" /></button>
+          <dl><div><dt>Residence</dt><dd>{s.area} m²</dd></div><div><dt>Terrace</dt><dd>{s.terrace} m²</dd></div><div><dt>{s.home.id === 'penthouse' ? 'Pool' : 'Rooms'}</dt><dd>{s.home.id === 'penthouse' ? '11.4 × 2.5 m' : Object.keys(s.home.rooms).length - 1}</dd></div><div><dt>Above the river</dt><dd>{s.height} m</dd></div></dl>
+          <button className="fcard__go" onClick={() => exp.enter(s.floor)} aria-busy={state.preparing === s.floor}>{state.preparing === s.floor ? 'Opening the door' : 'Step inside'}<i aria-hidden="true" /></button>
         </div>}
       </div>
       <p className="floors__note">{NOTE}</p>

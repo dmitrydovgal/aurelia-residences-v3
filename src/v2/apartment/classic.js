@@ -21,16 +21,16 @@ export function plainSofa(k, W = 2.5, { mat = 'mist', seats = 2 } = {}) {
   for (let i = 0; i < seats; i++) { const x = -W / 2 + arm + w * (i + 0.5); k.at(x, 0.285, 0.08, () => cushion(g(), w - 0.008, 0.17, D - 0.18, { r: 0.05, puff: [0.004, 0.024, 0.014], n: 18, noise: 0.005, seed: 3 + i })); k.at(x, 0.43, -D / 2 + 0.265, () => { const q = g(); q.at(0, 0, 0, () => cushion(q, w - 0.02, 0.43, 0.19, { r: 0.07, puff: [0.006, 0.016, 0.034], n: 16, noise: 0.008, seed: 13 + i }), 0, -0.18); }); }
   k.block(0, 0, W, D);
 }
-const pil = (k, mat, x, y, z, s, ry, rx, seed) => k.at(x, y, z, () => { const q = k.g(mat); q.at(0, 0, 0, () => pillow(q, s, s, 0.15, { seed }), ry, rx); });
+export const pil = (k, mat, x, y, z, s, ry, rx, seed) => k.at(x, y, z, () => { const q = k.g(mat); q.at(0, 0, 0, () => pillow(q, s, s, 0.15, { seed }), ry, rx); });
 /** round table on three turned legs */
-function roundTable(k, R, h) { plate(k.g('walnut').color(1, 1, 1, R), Array.from({ length: 52 }, (_, i) => [Math.cos(i / 52 * 6.2832) * R, Math.sin(i / 52 * 6.2832) * R]), h - 0.026, h, { r: 0.007, seg: 0.09 }); for (let i = 0; i < 3; i++) { const a = i / 3 * 6.2832 + 0.5; k.g('walnut').tube([[Math.cos(a) * R * 0.78, 0, Math.sin(a) * R * 0.78], [Math.cos(a) * R * 0.56, h - 0.024, Math.sin(a) * R * 0.56]], (t) => lerp(0.012, 0.019, t), 12); } k.block(0, 0, R * 1.75, R * 1.75); }
+export function roundTable(k, R, h) { plate(k.g('walnut').color(1, 1, 1, R), Array.from({ length: 52 }, (_, i) => [Math.cos(i / 52 * 6.2832) * R, Math.sin(i / 52 * 6.2832) * R]), h - 0.026, h, { r: 0.007, seg: 0.09 }); for (let i = 0; i < 3; i++) { const a = i / 3 * 6.2832 + 0.5; k.g('walnut').tube([[Math.cos(a) * R * 0.78, 0, Math.sin(a) * R * 0.78], [Math.cos(a) * R * 0.56, h - 0.024, Math.sin(a) * R * 0.56]], (t) => lerp(0.012, 0.019, t), 12); } k.block(0, 0, R * 1.75, R * 1.75); }
 /** spun metal dome on a cord */
-function dome(k, x, y, z, R, power, mat = 'paint') {
+export function dome(k, x, y, z, R, power, mat = 'paint', ceil = LOW) {
   k.at(x, 0, z, () => { const g = k.g(mat); if (mat === 'paint') g.color(0.62, 0.60, 0.56); const P = [[1, 0], [0.985, 0.09], [0.90, 0.30], [0.70, 0.52], [0.42, 0.66], [0.16, 0.72], [0.12, 0.86], [0.0001, 0.88]], H = R; g.lathe(P.map(([a, b]) => ({ r: a * R, y: y + b * H })), 44); g.lathe(P.slice(0, 6).reverse().map(([a, b]) => ({ r: a * R - 0.003, y: y + b * H - 0.002 })), 44);
-    k.g('glow').color(1, 1, 1, 0.8).lathe([{ r: 0.0001, y: y + 0.20 * H }, { r: 0.030, y: y + 0.22 * H }, { r: 0.044, y: y + 0.36 * H }, { r: 0.030, y: y + 0.52 * H }], 20); k.spotLight([0, y + 0.16 * H, 0], [0, -1, 0], 0.045, soft(power), 0.80, 0.30); k.g('black').tube([[0, y + 0.86 * H, 0], [0, LOW, 0]], 0.0022, 6, { caps: false }).cylinder(0.045, LOW - 0.02, LOW, 20); });
+    k.g('glow').color(1, 1, 1, 0.8).lathe([{ r: 0.0001, y: y + 0.20 * H }, { r: 0.030, y: y + 0.22 * H }, { r: 0.044, y: y + 0.36 * H }, { r: 0.030, y: y + 0.52 * H }], 20); k.spotLight([0, y + 0.16 * H, 0], [0, -1, 0], 0.045, soft(power), 0.80, 0.30); k.g('black').tube([[0, y + 0.86 * H, 0], [0, ceil, 0]], 0.0022, 6, { caps: false }).cylinder(0.045, ceil - 0.02, ceil, 20); });
 }
 /** open shelves with books */
-function shelves(k, W, H, D, rows, seed) {
+export function shelves(k, W, H, D, rows, seed) {
   const g = k.g('walnut'), t = 0.024; for (const x of [-W / 2, 0, W / 2]) g.color(1, 1, 1, 0.3 + x * 0.1).box(x - t / 2, 0, -D / 2, x + t / 2, H, D / 2, { ...B, seg: 0.2 }); for (let i = 0; i <= rows; i++) { const y = 0.06 + (H - 0.06 - t) * i / rows; g.color(1, 1, 1, 0.1 + i * 0.13).box(-W / 2, y, -D / 2, W / 2, y + t, D / 2, { ...B, seg: 0.16, grain: 'x' }); }
   const r = rng(seed), step = (H - 0.06 - t) / rows; for (let i = 0; i < rows; i++) for (const s of [0, 1]) { const y = 0.06 + step * i + t, x = -W / 2 + s * W / 2 + 0.03, L = W / 2 - 0.06, q = r(); if (q < 0.55) k.at(x, y, -0.01, () => bookRow(k, L * r.range(0.45, 0.92), seed + i * 7 + s)); else if (q < 0.8) { k.at(x + L * 0.3, y, 0, () => bookStack(k, 3, seed + i + s, 0.25, 0.19)); k.at(x + L * 0.78, y, 0, () => vase(k, 'jar', 0.07, 0.15, 'stoneware', [0.9, 0.86, 0.8])); } else k.at(x + L * 0.5, y, 0, () => vase(k, i % 2 ? 'bowl' : 'drop', i % 2 ? 0.12 : 0.075, i % 2 ? 0.08 : 0.21, 'stoneware', [0.62, 0.58, 0.52])); }
   k.block(0, 0, W, D);
@@ -68,7 +68,7 @@ function dining(k) {
   });
 }
 
-function kitchen(k) {
+export function kitchen(k, { picture = true } = {}) {
   k.in('kitchen', () => {
     const D = 0.60, T = 2.36, L0 = 0.62, L1 = 4.38, f = (x0, x1, y0, y1, z, seed) => front(k, x0, x1, y0, y1, z, seed, { mat: 'lacquer' });
     // tall cupboards with fridge and oven on the left, one straight worktop with cupboards above
@@ -91,7 +91,7 @@ function kitchen(k) {
       k.at(0.46, h, -0.02, () => { vase(k, 'bowl', 0.165, 0.085, 'stoneware', [0.88, 0.84, 0.78]); const r = rng(3), g = k.g('paint'); for (let i = 0; i < 6; i++) { const a = i * 2.4, d = i < 5 ? 0.070 : 0.01; g.color(...(r.chance(0.5) ? [0.40, 0.42, 0.10] : [0.52, 0.42, 0.08])).at(Math.cos(a) * d, i < 5 ? 0.058 : 0.105, Math.sin(a) * d, () => g.lathe([[0.001, -0.034], [0.018, -0.031], [0.032, -0.014], [0.035, 0.002], [0.029, 0.020], [0.012, 0.032], [0.003, 0.034]].map(([p, q]) => ({ r: p, y: q })), 16)); } }); k.at(-0.52, h, 0.04, () => bookStack(k, 2, 2, 0.24, 0.18), 0.2); k.block(0, 0, L, W);
       dome(k, -0.52, 1.72, 0, 0.15, 120, 'black'); dome(k, 0.52, 1.72, 0, 0.15, 120, 'black');
     });
-    k.at(4.398, 1.60, 2.70, () => art(k, 1, 1.24, 0.83, { frame: 'oak' }), -PI / 2);
+    if (picture) k.at(4.398, 1.60, 2.70, () => art(k, 1, 1.24, 0.83, { frame: 'oak' }), -PI / 2);
     for (const x of [1.30, 2.40]) k.at(x, 0, 3.42, () => chair(k, { mat: 'mist', h: 0.665, back: 0.18, foot: true }), PI);
   });
 }
@@ -125,7 +125,7 @@ function bathroom(k) {
   });
 }
 
-function terrace(k) {
+export function terrace(k) {
   k.in('terrace', () => k.at(0, 0.02, 0, () => {
     k.at(-5.95, 0, 12.22, () => outdoorSeat(k), 0.30); k.at(-4.45, 0, 12.26, () => outdoorSeat(k), -0.30); k.at(-5.20, 0, 12.52, () => { outdoorTable(k, 0.50, 0.50, 0.38); k.at(0.04, 0.38, 0.02, () => vase(k, 'jar', 0.07, 0.14, 'stoneware', [0.9, 0.85, 0.78])); });
     k.at(2.45, 0, 12.35, () => { outdoorTable(k, 0.95, 0.60, 0.70); }); k.at(1.62, 0, 12.35, () => chair(k, { mat: 'linen' }), PI / 2); k.at(3.28, 0, 12.35, () => chair(k, { mat: 'linen' }), -PI / 2); for (const x of [1.62, 3.28]) k.at(x, 0, 12.35, () => k.contact(0.46, 0.46, 0.5));

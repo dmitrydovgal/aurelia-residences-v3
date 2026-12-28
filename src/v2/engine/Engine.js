@@ -27,9 +27,11 @@ export class Engine {
     this.sky = new Sky(r);
     this.tex = new TexGen(r);
     this.shadows = new SunShadows(r, this.quality);
-    this.post = new Post(r, { samples: this.quality.samples });
+    this.post = new Post(r, { samples: this.quality.samples, blurTaps: this.quality.blur });
     this.scene.add(this.sky.mesh);
     this.sun = sunDirection();
+    // sharp as far as the tower and its neighbours; the city behind them falls out of focus little by little
+    this.focus = ({ camera: c, post }) => { const d = Math.hypot(c.position.x, c.position.z), near = Math.max(0, 1 - d / 40); post.focus.from = 120 + d * 1.15 - near * 30; post.focus.to = 900 + d * 2.6; };
     this.time = 0; this.evening = 0; this.exposureBias = 1; this.scale = 1; this.updates = []; this.prepasses = []; this.size = new THREE.Vector2(1, 1);
     this.governor = new Governor(this.quality.minScale); this.running = false; this.shift = new THREE.Vector2(); // moves the picture inside the frame (NDC), so that panels do not cover the tower
   }
@@ -67,7 +69,7 @@ export class Engine {
     for (const f of this.prepasses) f(this);
     r.setRenderTarget(this.post.main); r.clear(true, true, false);
     r.render(this.scene, this.camera);
-    this.post.finish(target, this.time);
+    this.focus?.(this); this.post.finish(target, this.time, this.camera);
     r.setRenderTarget(null);
   }
 

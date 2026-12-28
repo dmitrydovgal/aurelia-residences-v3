@@ -52,7 +52,7 @@ export const MATS = {
   leather: { bake: { a: [0.26, 0.115, 0.05] }, o: (t) => ({ map: t('leather'), color: [1.06, 1.02, 0.95], rough: 0.40, bump: 0.9, twoSided: true }) },
   rugdark: { bake: { a: [0.17, 0.155, 0.142] }, o: (t) => ({ map: t('wool'), tile: 1.6, color: [0.56, 0.565, 0.58], rough: 1, bump: 1.0, sheen: 0.8 }) },
   ruglight: { bake: { a: [0.36, 0.325, 0.275] }, o: (t) => ({ map: t('wool'), tile: 1.6, color: [1.16, 1.14, 1.08], rough: 1, bump: 1.0, sheen: 0.8 }) },
-  sheer: { bake: { a: [0.62, 0.59, 0.54], thin: 1 }, o: (t) => ({ map: t('linen'), tile: 1.4, color: [1.24, 1.24, 1.22], rough: 0.95, bump: 0.25, twoSided: true, thin: true }) },
+  sheer: { bake: { a: [0.62, 0.59, 0.54], thin: 1 }, o: (t) => ({ map: t('linen'), tile: 1.4, color: [1.24, 1.24, 1.22], rough: 0.95, bump: 0.25, twoSided: true, thin: true, vertex: '{ float h = clamp(1. - P.y / 2.8, 0., 1.), a = P.x * 1.7 + P.z * 1.3; P += normal * h * h * (.012 * sin(uTime * .62 + a) + .007 * sin(uTime * 1.07 + a * 2.3 + P.y)); }' }) },
   /* metal, ceramics, small things */
   brass: { bake: { a: [0.42, 0.29, 0.14] }, o: (t) => ({ map: t('brushed'), color: [0.72, 0.50, 0.245], rough: 0.27, metal: 1, bump: 0.6 }) },
   black: { bake: { a: [0.03, 0.028, 0.026] }, o: () => ({ color: [0.026, 0.024, 0.0225], rough: 0.42, metal: 0.3 }) },
@@ -97,14 +97,33 @@ export const MATS = {
   /* gas flames: every quad carries its own number in the tint */
   fire: { bake: { skip: 1 }, o: () => ({ color: [0, 0, 0], rough: 1, f0: 0, twoSided: true, transparent: true, depthWrite: false, surface: `{ vec2 g = vUv; float t = uTime * 1.5 + vTint.a * 17., x = g.x * 5.; float n = vnoise(vec2(x * 1.6 + vTint.a * 9., g.y * 2.2 - t * 1.7)) * .6 + vnoise(vec2(x * 3.7, g.y * 4.6 - t * 3.1)) * .4, h = .34 + .60 * vnoise(vec2(x * .9 + vTint.a * 31., t * .8)); float y = g.y / h, b = smoothstep(1.05, .15, y + (n - .5) * 1.1) * smoothstep(.0, .10, g.y); b *= smoothstep(0., .06, g.x) * smoothstep(1., .94, g.x);
       emi = mix(vec3(7., 2.2, .45), vec3(2.6, .55, .08), smoothstep(.1, .9, y)) * b * .55; emi = mix(emi, vec3(.25, .5, 1.6), smoothstep(.16, .02, y) * .55 * b); alpha = clamp(b * 1.15, 0., .92); }`, lit: 'col = vec3(0.);' }) },
+  /* loft, floors 5 to 7: poured floor, raw ceiling, old brick, blackened steel */
+  screed: { bake: { a: [0.27, 0.255, 0.235] }, o: (t) => ({ map: t('concrete'), tile: 0.55, color: [0.86, 0.85, 0.83], rough: 0.24, bump: 0.35, f0: 0.045, mirror: true, surface: 'alb *= .90 + .20 * vnoise(vUv * .55) + .06 * vnoise(vUv * 2.3 + 9.);' }) },
+  brick: { bake: { a: [0.27, 0.145, 0.095] }, o: (t) => ({ map: t('plaster'), rough: 0.88, bump: 1.5, pars: LINES, surface: `{ vec2 J = vec2(.245, .074), g = vUv, aa = fwidth(vUv) + 1e-5; float row = floor(g.y / J.y); g.x += mod(row, 2.) * J.x * .5; vec2 id = floor(g / J), f = fract(g / J) - .5; float q = hash12(id + 5.), r = hash12(id + 37.); vec2 s2 = st + vec2(q * 3.7, r * 5.1); vec4 a = texture(uMap, s2);
+      vec3 c = mix(vec3(.30, .125, .070), vec3(.41, .205, .125), q); c = mix(c, vec3(.155, .080, .058), step(.86, r)); c = mix(c, vec3(.50, .40, .32), step(r, .07) * .7); alb = vTint.rgb * c * (.62 + .60 * a.r) * (.86 + .28 * vnoise(vUv * 38.));
+      vec2 b = abs(f) * J - J * .5; float far = smoothstep(.10, .5, max(aa.x / J.x, aa.y / J.y)); float jt = max(lineCov(-b.x, .0052, aa.x), lineCov(-b.y, .0052, aa.y)); alb = mix(alb, vec3(.42, .385, .335) * (.8 + .3 * a.g), jt); tn.xy += sign(f) * smoothstep(-.012, -.004, b) * .55 * (1. - far) * (1. - jt); ao = mix(1., .62, jt * (1. - far)); }` }) },
+  steelpanel: { bake: { a: [0.05, 0.048, 0.046] }, o: (t) => ({ map: t('brushed'), color: [0.088, 0.083, 0.080], rough: 0.46, metal: 0.75, bump: 0.8, vpars: 'attribute vec2 uv1; varying vec2 vPan;', vertex: 'vPan = uv1;', pars: 'varying vec2 vPan;', surface: `{ alb *= .72 + .5 * vnoise(vUv * vec2(2.1, 3.3) + vTint.a * 20.); ${JOINT} }` }) },
+  /* family, floors 11 to 13: honey oak, sage, terracotta */
+  oakpanel: { bake: { a: [0.33, 0.225, 0.14] }, o: (t) => ({ map: t('oak'), color: [1.04, 1.02, 1.0], rough: 0.44, bump: 0.8, vpars: 'attribute vec2 uv1; varying vec2 vPan;', vertex: 'vPan = uv1;', pars: 'varying vec2 vPan;', surface: `{ float k = vTint.a; vec4 a = texture(uMap, st + vec2(k * 7.3, k * 5.1)); alb = uColor * vTint.rgb * a.rgb * (.90 + .20 * k); ${JOINT} }` }) },
+  honeyfloor: { bake: { a: [0.33, 0.225, 0.14] }, o: (t) => ({ map: t('oak'), color: [1.06, 1.02, 0.98], rough: 0.36, bump: 0.8, pars: LINES, surface: planks(0.24, 2.4) }) },
+  sagelac: { bake: { a: [0.25, 0.29, 0.225] }, o: () => ({ color: [0.255, 0.300, 0.232], rough: 0.46, f0: 0.045, vpars: 'attribute vec2 uv1; varying vec2 vPan;', vertex: 'vPan = uv1;', pars: 'varying vec2 vPan;', surface: `{ alb *= .985 + .03 * vTint.a; ${JOINT} }` }) },
+  sage: { bake: { a: [0.23, 0.26, 0.195] }, o: (t) => ({ map: t('linen'), color: [0.42, 0.50, 0.42], rough: 0.88, bump: 0.9, sheen: 0.6 }) },
+  rugsand: { bake: { a: [0.42, 0.36, 0.28] }, o: (t) => ({ map: t('wool'), tile: 1.6, color: [1.36, 1.26, 1.12], rough: 1, bump: 1.0, sheen: 0.8, surface: '{ vec2 g = abs(fract(vUv / vec2(.60, .30) + vec2(.0, .25)) - .5); alb *= mix(1., .66, smoothstep(.030, .018, abs(g.y - .25 + .18 * (abs(g.x) * 2. - .5)))); }' }) },
+  /* panorama, floors 18 to 20: travertine, champagne metal, ink blue */
+  travfloor: { bake: { a: [0.60, 0.53, 0.43] }, o: (t) => ({ map: t('limestone'), color: [1.02, 0.985, 0.93], rough: 0.17, bump: 0.35, f0: 0.045, mirror: true, pars: LINES, surface: `${tiles(1.5, 0.75, 0.0028, { vary: 0.09, dark: 0.55, offset: 0.5 })} alb *= .90 + .17 * vnoise(vec2(vUv.x * 1.3, vUv.y * 26.)) ;` }) },
+  travwall: { bake: { a: [0.57, 0.50, 0.40] }, o: (t) => ({ map: t('limestone'), color: [0.98, 0.94, 0.88], rough: 0.50, bump: 0.8, pars: LINES, surface: `${tiles(1.5, 0.94, 0.0028, { vary: 0.10, dark: 0.5 })} { float b = vnoise(vec2(vUv.x * 1.1, vUv.y * 22.)), p = smoothstep(.70, .84, vnoise(vec2(vUv.x * 16., vUv.y * 95.))) * smoothstep(.45, .7, b); alb *= (.88 + .20 * b) * (1. - .30 * p); ao *= 1. - .3 * p; }` }) },
+  trav: { bake: { a: [0.57, 0.50, 0.40] }, o: (t) => ({ map: t('limestone'), color: [0.98, 0.94, 0.88], rough: 0.42, bump: 0.6, surface: '{ float b = vnoise(vec2(vUv.x * 1.3 + vUv.y * .2, vUv.y * 21.)); alb *= .88 + .20 * b; }' }) },
+  navy: { bake: { a: [0.035, 0.055, 0.10] }, o: (t) => ({ map: t('wool'), tile: 3.2, color: [0.085, 0.150, 0.290], rough: 0.80, bump: 0.16, sheen: 1.4 }) },
   art5: { bake: { a: [0.20, 0.19, 0.17] }, o: () => ({ rough: 0.8, art: 5 }) }, art6: { bake: { a: [0.55, 0.53, 0.47] }, o: () => ({ rough: 0.85, art: 6 }) }, art7: { bake: { a: [0.50, 0.42, 0.34] }, o: () => ({ rough: 0.85, art: 7 }) },
   art0: { bake: { a: [0.42, 0.36, 0.28] }, o: () => ({ rough: 0.85, art: 0 }) }, art1: { bake: { a: [0.30, 0.25, 0.20] }, o: () => ({ rough: 0.85, art: 1 }) }, art2: { bake: { a: [0.45, 0.41, 0.35] }, o: () => ({ rough: 0.85, art: 2 }) },
   art3: { bake: { a: [0.62, 0.56, 0.46] }, o: () => ({ rough: 0.85, art: 3 }) }, art4: { bake: { a: [0.42, 0.42, 0.37] }, o: () => ({ rough: 0.85, art: 4 }) },
 };
+MATS.slab = { ...MATS.concrete }; // ceiling and free-standing wall of the loft: they have a lightmap, columns and pots of the same concrete do not
 
 /** distance to the glass line in plan, negative inside */
 export const GLASS_SDF = {
   river: /* glsl */ `float glassDist(vec2 p){ vec2 c = vec2(6.4, 7.9), q = vec2(abs(p.x), p.y); return q.x > c.x && q.y > c.y ? length(q - c) - 3.6 : max(q.x - 10., q.y - 11.5); }`,
+  storey: /* glsl */ `float glassDist(vec2 p){ vec2 c = vec2(6.4, 7.9), q = vec2(abs(p.x), p.y); if (q.x > c.x && q.y > c.y) return length(q - c) - 3.6; c = vec2(7.4, -9.4); if (q.x > c.x && q.y < c.y) return length(q - c) - 2.6; return max(q.x - 10., max(q.y - 11.5, -12. - q.y)); }`,
   crown: /* glsl */ `float glassDist(vec2 p){ vec2 c = vec2(4.7, 4.), q = vec2(abs(p.x), p.y); if (q.x > c.x && q.y > c.y) return length(q - c) - 3.; c = vec2(5.7, -8.6); if (q.x > c.x && q.y < c.y) return length(q - c) - 2.; return max(q.x - 7.7, max(q.y - 7., -10.6 - q.y)); }`,
 };
 

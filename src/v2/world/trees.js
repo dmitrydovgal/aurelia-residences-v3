@@ -133,7 +133,7 @@ export function plantCity(engine, plan) {
   const D = [makeTree(13, { cards: 62, size: 2.0, blobs: 7, detail: 0.2 }), makeTree(29, { h: 10, crown: 4.4, cards: 60, blobs: 6, size: 2.0, detail: 0.2 })];
   const near = [[], [], []], mid = [[], [], []], far = [[], []];
   spots.forEach((s, i) => { const d = Math.hypot(s[0], s[2] - 10); if (d < 135 && s[8] !== 3) near[i % 3].push(s); else if (d < 430 && s[8] !== 3) mid[i % 3].push(s); else far[i % 2].push(s); });
-  near.forEach((l, i) => f.plant(A[i], l, i === 1 ? 'small' : 'broad')); mid.forEach((l, i) => f.plant(B[i], l, 'broad')); far.forEach((l, i) => f.plant(D[i], l, 'broad', { shadow: true, wind: 0 }));
+  near.forEach((l, i) => f.plant(A[i], l, i === 1 ? 'small' : 'broad')); mid.forEach((l, i) => f.plant(B[i], l, 'broad')); far.forEach((l, i) => f.plant(D[i], l, 'broad', { shadow: true, wind: 0.04 }));
   f.counts = [near, mid, far].map((a) => a.reduce((n, l) => n + l.length, 0));
   return f;
 }

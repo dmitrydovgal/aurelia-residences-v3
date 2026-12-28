@@ -110,7 +110,8 @@ void main(){
       vec3 frC = hash11(seed * 211.) > .55 ? vec3(.055, .052, .050) : hash11(seed * 211.) > .2 ? vec3(.60, .58, .54) : vec3(.16, .11, .08); if (glassy) frC = vec3(.05);
       // blind, room
       float dr = h1 < .55 ? .15 + .75 * h2 : 0., bl = cov(c2.y - (hs.y - dr * wh), aa.y) * step(.01, dr); vec3 room = mix(vec3(.018, .017, .016), vec3(.05, .042, .034), h3); room = mix(room, vec3(.42, .395, .35), bl);
-      float on = step(h3, glassy ? .42 : .34) * night; vec3 lampC = mix(vec3(1., .56, .23), vec3(1., .78, .50), h2) * (.35 + 1.0 * h1);
+      float when = .16 + .66 * hash12(cell + 41.), clock = uNight + .16 * (1. - exp(-uTime / 90.)); // one window after another; a few change their mind later on
+      float on = step(h3, glassy ? .46 : .38) * smoothstep(when, when + .03, clock) * mix(.6, 1., night); { float q = hash12(cell + 67.); if (q < .16) on *= smoothstep(.0, .015, abs(fract(uTime / 210. + q * 91.) - .5) - .16); } vec3 lampC = mix(vec3(1., .56, .23), vec3(1., .78, .50), h2) * (.35 + 1.0 * h1);
       vec3 inside = room * .5; emi += on * lampC * mix(1., .55, bl) * (.55 + .45 * smoothstep(-hs.y, hs.y, c2.y)) * .42 * hole * inner * (1. - fr);
       float g = inner * (1. - fr); vec3 pane = mix(frC, inside, 1. - fr), rev = alb * .42; vec3 win = mix(rev, pane, inner);
       if (glassy) { float sp = cov(.55 - abs(fy - .1), aa.y); }
@@ -118,7 +119,7 @@ void main(){
       alb = mix(alb, mix(win, avgW, farK), hole); glassK = hole * mix(g, .72, farK); ao *= mix(1., mix(.62, 1., inner), hole * (1. - farK));
       // the opening shades its own glass and frame
       vec3 Lt = vec3(dot(uSunDir, T), uSunDir.y, dot(uSunDir, vN)); if (Lt.z > .02) { vec2 c3 = c2 + Lt.xy / Lt.z * rec * (pair ? vec2(sign(u - m - (ix + .5) * B), 1.) : vec2(1.)); recSh = mix(1., cov(-max(abs(c3.x) - hs.x, abs(c3.y) - hs.y), px + .02), hole * inner * (1. - farK)); }
-      vec3 nw = normalize(vN + T * (h1 - .5) * .035 + vec3(0., 1., 0.) * (h2 - .5) * .03); float nv = max(dot(nw, V), .02); F = (.055 + .945 * pow(1. - nv, 5.)) * 1.35; vec3 R = reflect(-V, nw); refl = envAt(R, .6) * mix(1., .30, smoothstep(.25, .0, R.y) * (1. - open_ * .6));
+      vec3 nw = normalize(vN + T * (h1 - .5) * .035 + vec3(0., 1., 0.) * (h2 - .5) * .03); float nv = clamp(dot(nw, V), .02, 1.); F = (.055 + .945 * pow(1. - nv, 5.)) * 1.35; vec3 R = reflect(-V, nw); refl = envAt(R, .6) * mix(1., .30, smoothstep(.25, .0, R.y) * (1. - open_ * .6));
       refl += uSunCol * D_GGX(.0016, max(dot(nw, normalize(uSunDir + V)), 0.)) * .010 * step(0., dot(vN, uSunDir));
     } else if (glassy && !ground && !blank) { alb = vec3(.055, .057, .060); glassK = .55; F = .10; refl = envAt(reflect(-V, vN), 1.5); }
     // horizontal courses
@@ -154,7 +155,7 @@ void main(){
   float sl = night * exp(-max(vWp.y - 1., 0.) * .16) * (N.y > .5 ? 0. : 1.); irr += vec3(1., .62, .30) * sl * .16 * (.5 + .9 * vnoise(vWp.xz * .07));
   vec3 col = alb * (1. - glassK) * (irr * ao + uSunCol * max(nl, 0.) * sh) + alb * glassK * irr * .5;
   col += refl * F * glassK * mix(1., .5 + .5 * open_, .6) + emi;
-  float nv = max(dot(N, V), .0); col += (1. - glassK) * envAt(reflect(-V, N), 4.) * .04 * pow(1. - nv, 4.) * open_;
+  float nv = clamp(dot(N, V), .0, 1.); col += (1. - glassK) * envAt(reflect(-V, N), 4.) * .04 * pow(1. - nv, 4.) * open_;
   gl_FragColor = finalize(col, vWp, 1.);
 }`;
 

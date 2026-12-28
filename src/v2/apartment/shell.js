@@ -40,13 +40,13 @@ export function wall(k, mat, x0, z0, x1, z1, y0, y1, holes = [], o = {}) {
 
 /** veneered panels with hairline gaps, standing `t` proud of the wall. dir: outward normal ('x','X','z','Z') */
 export function panels(k, dir, at, from, to, cols, rows, { t = 0.022, gap = 0.004, mat = 'panel', seed = 1 } = {}) {
-  const r = rng(seed), W = to - from; let a = from; const sum = cols.reduce((p, q) => p + q, 0), low = dir === dir.toLowerCase();
+  const r = rng(seed), W = to - from; let a = from; const sum = cols.reduce((p, q) => p + q, 0), low = dir === dir.toLowerCase(), local = k.m.clone().invert(), V = new Vector3();
   for (const c of cols) {
     const b = a + W * c / sum;
     for (let j = 0; j + 1 < rows.length; j++) {
       const g = k.g(mat); g.color(1, 1, 1, r()); const p = [a + gap / 2, b - gap / 2, rows[j] + gap / 2, rows[j + 1] - gap / 2], d0 = low ? at - t : at, d1 = low ? at : at + t, o = { bevel: 0.0025, seg: 0.24, bseg: 1, skip: { x: 'X', X: 'x', z: 'Z', Z: 'z' }[dir] };
       const from = g.count, ax = dir === 'x' || dir === 'X' ? 2 : 0; if (ax) g.box(d0, p[2], p[0], d1, p[3], p[1], o); else g.box(p[0], p[2], d0, p[1], p[3], d1, o);
-      for (let i = from; i < g.count; i++) { const P = g.p.a; g.t1.a[i * 2] = (P[i * 3 + ax] * 2 - p[0] - p[1]) / (p[1] - p[0]); g.t1.a[i * 2 + 1] = (P[i * 3 + 1] * 2 - p[2] - p[3]) / (p[3] - p[2]); } // −1 … 1 across the front, for the joint in the shader
+      for (let i = from; i < g.count; i++) { const q = V.fromArray(g.p.a, i * 3).applyMatrix4(local); g.t1.a[i * 2] = ((ax ? q.z : q.x) * 2 - p[0] - p[1]) / (p[1] - p[0]); g.t1.a[i * 2 + 1] = (q.y * 2 - p[2] - p[3]) / (p[3] - p[2]); } // −1 … 1 across the front, for the joint in the shader
     }
     a = b;
   }
@@ -191,17 +191,22 @@ export function portalZ(g, z0, z1, x0, x1, h, t = 0.035) { const o = { bevel: 0.
 const front = (b) => b.kind !== 'none' && (b.side === 'fl' || b.side === 'fr' || b.side === 'front' || ((b.side === 'left' || b.side === 'right') && Math.min(...b.at) >= 0.29));
 export const FRONT_BAYS = BAYS.filter(front).flatMap((b) => (b.kind !== 'slide' ? [b] : b.at[0] === -5.5 ? [{ ...b, at: [-5.5, -1.9], kind: 'fix' }] : b.at[0] === 0.8 ? [{ ...b, at: [0.8, 4.4], kind: 'fix' }] : []));
 export const BACK_BAYS = BAYS.filter((b) => !front(b));
+/** a flat that takes the whole storey: every bay but the two in front of the lift core */
+const plant = (b) => b.side === 'back' && Math.min(...b.at) < -4.3;
+export const ALL_BAYS = [...BAYS.filter((b) => !front(b) && b.kind !== 'none' && !plant(b)), ...FRONT_BAYS], CORE_BAYS = BAYS.filter(plant);
 
 /** one glazed leaf of a sliding door, 5.5 cm deep, centred on z */
 export function leaf(g, x0, x1, z, { y0 = 0.075, y1 = 2.968, w = 0.075, d = 0.052 } = {}) {
   const o = { bevel: 0.005, bseg: 1, seg: 0.5 }, a = z - d / 2, b = z + d / 2;
   g.box(x0, y0, a, x0 + w, y1, b, o).box(x1 - w, y0, a, x1, y1, b, o).box(x0 + w, y0, a, x1 - w, y0 + w, b, { ...o, skip: 'xX' }).box(x0 + w, y1 - w, a, x1 - w, y1, b, { ...o, skip: 'xX' }); return g;
 }
-function facade(k) {
+/** `top`: height of the ceiling at the glass; `line(i)`: the glass line, inset by i */
+const riverLine = (i) => [[-9.93, 0.3], ...corner(-1, i), ...corner(1, i).reverse(), [9.93, 0.3]];
+export function facade(k, { bays = FRONT_BAYS, top = LOW, line = riverLine } = {}) {
   k.in('facade', () => {
-    windows({ frame: k.g('frame'), panel: { setBake: () => ({ sweep() {} }) }, glass: null }, { bays: FRONT_BAYS, skipGlass: () => true }); // dark metal panels stay part of the tower
-    k.g('gap').sweep(planPath([[-9.93, 0.3], ...corner(-1, 0.07), ...corner(1, 0.07).reverse(), [9.93, 0.3]], false), [{ o: 0, y: LOW, n: [1, 0] }, { o: 0, y: 3.1, n: [1, 0] }]);   // closes the void above the ceiling
-    k.g('frame').sweep(planPath([[-9.93, 0.3], ...corner(-1, 0.07), ...corner(1, 0.07).reverse(), [9.93, 0.3]], false), [{ o: 0.055, y: 0.0005, n: [1, 0] }, { o: 0.055, y: 0.004, n: [0, 1] }, { o: -0.14, y: 0.004, n: [0, 1] }]);   // metal threshold between the floor and the glass
+    windows({ frame: k.g('frame'), panel: { setBake: () => ({ sweep() {} }) }, glass: null }, { bays, skipGlass: () => true }); // dark metal panels stay part of the tower
+    k.g('gap').sweep(planPath(line(0.07), false), [{ o: 0, y: top, n: [1, 0] }, { o: 0, y: 3.1, n: [1, 0] }]);   // closes the void above the ceiling
+    k.g('frame').sweep(planPath(line(0.07), false), [{ o: 0.055, y: 0.0005, n: [1, 0] }, { o: 0.055, y: 0.004, n: [0, 1] }, { o: -0.14, y: 0.004, n: [0, 1] }]);   // metal threshold between the floor and the glass
     const g = k.g('frame'); leaf(g, -5.47, -3.665, 11.465); leaf(g, 0.83, 2.635, 11.465); leaf(g, 2.565, 4.37, 11.525);
     g.box(-5.5, 0.0, 11.40, -1.9, 0.055, 11.575, { bevel: 0.004, bseg: 1, seg: 0.6 }).box(0.8, 0.0, 11.40, 4.4, 0.055, 11.575, { bevel: 0.004, bseg: 1, seg: 0.6 });
     handle(k.g('black'), 0.83 + 1.805 - 0.038, 11.43); handle(k.g('black'), -5.47 + 0.038, 11.43);

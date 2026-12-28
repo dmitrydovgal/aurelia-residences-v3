@@ -12,6 +12,9 @@ import { TYPES, typeOf } from './homes.js';
 import { FLATS } from './flats.js';
 import { makeMaterial, MATS } from './materials.js';
 import { paint, ART } from './pictures.js';
+import { roomDay } from '../engine/photo.js';
+import { assembleFlat, paintPictures } from './build.js';
+import { loadLight } from './light.js';
 
 const V3 = THREE.Vector3;
 export const MIRROR_LAYER = 6;
@@ -24,7 +27,7 @@ function receive(flat, spec) {
 }
 const picture = (c) => { const t = new THREE.Texture(c); t.flipY = !(c instanceof ImageBitmap); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
 
-/** One of the three residences: a set of meshes that moves to whichever storey is opened. The building hides its own windows there */
+/** One of the residences: a set of meshes that moves to whichever storey is opened. The building hides its own windows there */
 class Flat {
   constructor(engine, id, { hosts, baked, flat, art, mirror, pool }) {
     const spec = this.spec = FLATS[id]; this.id = id; this.engine = engine; this.host = hosts[spec.host]; this.hosts = hosts; this.group = new THREE.Group(); this.group.name = `apartment-${id}`; this.group.visible = false; this.floor = null; this.gain = 1.7; this.lamps = 1.5; this.pool = pool;
@@ -37,7 +40,7 @@ class Flat {
     for (const p of this.data.parts) {
       const room = this.rooms[spec.probeOf[p.room] || p.room], lm = p.lightmap, polished = MATS[p.mat].o(() => null).mirror, flame = p.mat === 'fire'; if (polished && p.mat !== 'mirror') this.polishedFloor = true;
       const m = new THREE.Mesh(p.geo, makeMaterial(p.mat, engine.tex, room, this.light, { ...art, plan: spec.sdf, defines: { ...(lm ? { LIGHTMAP: 1 } : {}), ...(polished ? { MIRROR: 1 } : {}) }, uniforms: polished ? { uMirror: mir.uMirror, uMirrorM: mir.uMirrorM, uMirrorK: p.mat === 'mirror' ? mir.wallK : mir.floorK } : {} }));
-      const solid = p.mat !== 'glow' && p.mat !== 'contact' && !flame; m.name = `apt:${p.key}`; if (solid) m.layers.enable(INTERIOR_LAYER); if (p.room === 'terrace' && solid) m.layers.enable(SHADOW_LAYER); if (p.mat === 'contact') m.renderOrder = 2; if (flame) m.renderOrder = 12; if (!polished && p.room !== 'halo') m.layers.enable(MIRROR_LAYER); (p.room === 'door' ? this.sliding : this.group).add(m); this.meshes.push(m);
+      const solid = p.mat !== 'glow' && p.mat !== 'contact' && !flame; m.name = `apt:${p.key}`; m.userData.room = p.room; if (solid) m.layers.enable(INTERIOR_LAYER); if (p.room === 'terrace' && solid) m.layers.enable(SHADOW_LAYER); if (p.mat === 'contact') m.renderOrder = 2; if (flame) m.renderOrder = 12; if (!polished && p.room !== 'halo') m.layers.enable(MIRROR_LAYER); (p.room === 'door' ? this.sliding : this.group).add(m); this.meshes.push(m);
     }
     this.#glass(); this.back = []; if (spec.backBays) this.#backFacade();
     { const g = new Geo(); for (const b of spec.solids) g.box(...b); const m = new THREE.Mesh(g.build(), new THREE.MeshBasicMaterial()); m.layers.set(INTERIOR_LAYER); m.name = 'apt:caster'; this.group.add(m); }
@@ -71,9 +74,6 @@ class Flat {
     const then = this.moments && this.#at(t < 0.5 ? 0 : 1), sum = (q, l) => q[0] * l[0] * 0.3 + q[1] * l[1] * 0.59 + q[2] * l[2] * 0.11 + q[3] * l[3]; for (const k2 of Object.keys(this.probes)) { const q = this.mean[k2]; this.rooms[k2].uRoomK.value = then && q ? sum(q, now) / Math.max(1e-6, sum(q, then)) : 1; }
   }
 
-  /** daylight on the pictures behind all the other windows */
-  dayOf(t) { const q = this.#at(t); return [q[0] * 1.12, q[1], q[2] * 0.86]; }
-
   /* ---- panes ---- */
   #glass() {
     const g = new Geo(), leaf = new Geo(), pane = (q, path, y0, y1, room) => { let s = 0; const b = q.count; path.forEach((p, i) => { if (i) s += Math.hypot(p.x - path[i - 1].x, p.z - path[i - 1].z); for (const y of [y0, y1]) { q.color(room / 8, 0, 0, 0); q.v(p.x, y, p.z, p.nx, 0, p.nz, s, y); } }); for (let i = 0; i + 1 < path.length; i++) { const k = b + i * 2; q.quad(k, k + 2, k + 3, k + 1); } };
@@ -96,10 +96,10 @@ class Flat {
   /** put the flat into a storey (null: close it) */
   open(floor) {
     if (floor === this.floor) return; if (this.floor !== null) this.#replace(this.floor, false); this.floor = floor; this.group.visible = floor !== null; if (floor === null) return;
-    this.#replace(floor, true); const y = floorY(floor), { shadows, scene, sun } = this.engine; this.group.position.set(0, y, 0); this.group.updateMatrixWorld(true);
+    this.#replace(floor, true); const y = floorY(floor); this.group.position.set(0, y, 0); this.group.updateMatrixWorld(true);
     for (const m of this.back) { m.geometry.attributes.aInst.array[0] = floor; m.geometry.attributes.aInst.needsUpdate = true; }
     for (const [k, p] of Object.entries(this.probes)) { const u = this.rooms[k]; u.uRoomPos.value.set(p.at[0], p.at[1] + y, p.at[2]); u.uRoomMin.value.set(p.min[0], p.min[1] + y, p.min[2]); u.uRoomMax.value.set(p.max[0], p.max[1] + y, p.max[2]); }
-    shadows.renderInterior(scene, sun, y, this.spec.shadow);
+    this.shade();
   }
 
   /** exposure for somebody standing at p (storey coordinates) */
@@ -109,15 +109,15 @@ class Flat {
   setDoor(t) { this.sliding.position.x = -1.735 * t; }
 
   /** everything that must not be there while the flat is photographed for reflections */
-  #photograph(fn) {
+  photograph(fn) {
     const { engine } = this, r = engine.renderer, old = r.getRenderTarget(), auto = r.autoClear, alpha = r.getClearAlpha(), m = this.mirror, k0 = [m.floorK.value, m.wallK.value]; r.autoClear = true; U.uRaw.value = 1; m.floorK.value = m.wallK.value = 0; this.panes.forEach((q) => { q.visible = false; });
     fn(r); U.uRaw.value = 0; this.panes.forEach((q) => { q.visible = true; }); [m.floorK.value, m.wallK.value] = k0; r.setRenderTarget(old); r.autoClear = auto; r.setClearAlpha(alpha);
   }
 
   /** reflections of all rooms in the present light; two passes, so that rooms see each other's reflections */
-  captureRooms(passes = 1, only = null) {
-    const { engine } = this; if (this.floor === null) return {}; this.pm ||= new THREE.PMREMGenerator(engine.renderer); const out = {}, size = engine.quality.name === 'low' ? 128 : 256; this.moments = null; engine.applyLight();
-    this.#photograph((r) => {
+  captureRooms(passes = 1, only = null, out = {}) {
+    const { engine } = this; if (this.floor === null) return out; this.pm ||= new THREE.PMREMGenerator(engine.renderer); const size = engine.quality.name === 'low' ? 128 : 256; this.moments = null; engine.applyLight();
+    this.photograph((r) => {
       const cam = this.cubeCam ||= new THREE.CubeCamera(0.05, 9000, null); for (const u of Object.values(this.rooms)) u.uRoom.value = u.rt?.texture || U.uEnvA.value;
       for (let i = 0; i < passes; i++) for (const [k, p] of Object.entries(this.probes)) {
         if (only && !only.includes(k)) continue; const raw = this.raw[k] ||= new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
@@ -128,29 +128,17 @@ class Flat {
     return out;
   }
 
-  /** the reflections at golden hour and after sunset, taken once and kept: they hardly change from storey to storey */
-  async captureMoments(floor, pause = () => {}) {
-    const { engine } = this, t0 = engine.evening, was = this.floor, all = []; this.open(floor); for (const t of [0, 1]) { engine.evening = t; all.push(this.captureRooms(2)); await pause(); }
-    this.moments = all; this.open(was); engine.evening = t0; engine.applyLight(); for (const q of Object.values(this.raw)) q.dispose(); this.raw = {}; this.pm.dispose(); this.pm = null;
-  }
+  /** shadows inside belong to one flat at a time */
+  shade() { const { shadows, scene, sun } = this.engine; if (this.floor !== null) shadows.renderInterior(scene, sun, floorY(this.floor), this.spec.shadow); }
 
-  /** pictures of three rooms for the windows of all the other storeys: lamps in rgb, daylight in alpha, −1 where one looks out through a window */
-  captureFacade(out) {
-    const { engine } = this, size = engine.quality.name === 'high' ? 512 : 256, scene = new THREE.Scene(), home = this.group.parent, vis = this.group.visible, black = new THREE.WebGLCubeRenderTarget(1), hidden = [], day = this.light.uLight.value, sun = U.uSunCol.value.clone(), y = this.group.position.y;
-    engine.applyLight(); const L = day.clone(); scene.add(this.group); this.group.visible = true; for (const m of [...this.meshes, ...this.back]) if (/terrace\||sheer|concrete|back-|contact/.test(m.name) && m.visible) { m.visible = false; hidden.push(m); }
-    for (const u of Object.values(this.rooms)) u.uRoom.value = black.texture;
-    const opt = { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter }, A = new THREE.WebGLCubeRenderTarget(size, opt), B = new THREE.WebGLCubeRenderTarget(size, opt), cam = new THREE.CubeCamera(0.05, 60, null), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); quad.frustumCulled = false;
-    const mat = new THREE.ShaderMaterial({ uniforms: { uA: { value: A.texture }, uB: { value: B.texture }, uF: { value: 0 } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv * 2. - 1.; gl_Position = vec4(position.xy, 0., 1.); }',
-      fragmentShader: 'varying vec2 vUv; uniform samplerCube uA, uB; uniform int uF; void main(){ vec2 p = vUv; vec3 d = uF == 0 ? vec3(1., -p.y, -p.x) : uF == 1 ? vec3(-1., -p.y, p.x) : uF == 2 ? vec3(p.x, 1., p.y) : uF == 3 ? vec3(p.x, -1., -p.y) : uF == 4 ? vec3(p.x, -p.y, 1.) : vec3(-p.x, -p.y, -1.); vec4 a = textureLod(uA, d, 0.), b = textureLod(uB, d, 0.); float l = dot(b.rgb, vec3(.3, .59, .11)); gl_FragColor = vec4(min(a.rgb, vec3(12.)), mix(-1., min(l, 6.), b.a)); }' }); quad.material = mat;
-    this.#photograph((r) => {
-      r.setClearColor(0x000000, 0);
-      for (const [k, at] of [['a', [-5.6, 1.6, 5.8]], ['b', [1.575, 1.6, 5.8]], ['c', [7.25, 1.6, 8.0]]]) {
-        cam.position.set(at[0], at[1] + y, at[2]); cam.updateMatrixWorld(true); U.uSunCol.value.setRGB(0, 0, 0);
-        for (const [rt, v] of [[A, [0, 0, 0, 1]], [B, [1, 1, 1, 0]]]) { day.set(...v); cam.renderTarget = rt; cam.update(r, scene); }
-        const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); for (let f = 0; f < 6; f++) { mat.uniforms.uF.value = f; r.setRenderTarget(rt, f); r.render(quad, flat); } out[k].value = rt.texture;
-      }
-    });
-    U.uSunCol.value.copy(sun); day.copy(L); hidden.forEach((m) => { m.visible = true; }); home.add(this.group); this.group.visible = vis; A.dispose(); B.dispose(); mat.dispose(); quad.geometry.dispose(); out.size.value = size; out.on.value = 1; for (const u of Object.values(this.rooms)) u.uRoom.value = u.rt?.texture || U.uEnvA.value; black.dispose();
+  /** the reflections at golden hour and after sunset, taken once and kept: they hardly change from storey to storey. One room at a time, so that the picture never stops */
+  async captureMoments(home, pause, still) {
+    const { engine } = this, all = []; for (const t of [0, 1]) { const out = {}; all.push(out); for (const k of [...Object.keys(this.probes), ...Object.keys(this.probes)]) { await pause(); still(() => { const t0 = engine.evening, was = this.floor; this.open(home); engine.evening = t; this.captureRooms(1, [k], out); this.open(was); engine.evening = t0; engine.applyLight(); }); } }
+    this.moments = all; for (const q of Object.values(this.raw)) q.dispose(); this.raw = {}; this.pm.dispose(); this.pm = null; this.applyLight(engine.evening);
+  }
+  dispose() {
+    this.group.removeFromParent(); const mats = new Set(); this.group.traverse((m) => { m.geometry?.dispose(); if (m.material && !this.back.includes(m)) mats.add(m.material); }); mats.forEach((m) => m.dispose()); this.back.forEach((m) => m.dispose());
+    this.light.uLmA.value?.dispose(); this.light.uLmB.value?.dispose(); for (const m of this.moments || []) for (const rt of Object.values(m)) rt.dispose();
   }
 
   /* ---- polished floor, bathroom mirror, pool ---- */
@@ -163,57 +151,68 @@ class Flat {
     const M = m.cam, axis = bath ? spec.mirror.axis : 'y', plane = bath ? spec.mirror.at : pool ? y - 0.05 : y, dir = c.getWorldDirection(new V3()), look = p.clone().add(dir), up = new V3(0, 1, 0).applyQuaternion(c.quaternion), flip = (v) => { v[axis] = 2 * plane - v[axis]; return v; };
     M.layers.set(MIRROR_LAYER); if (bath) M.layers.enable(WATER_LAYER); M.position.copy(flip(p.clone())); up[axis] *= -1; M.up.copy(up); M.lookAt(flip(look)); M.fov = c.fov; M.aspect = c.aspect; M.near = 0.05; M.far = 9000; M._reversedDepth = c._reversedDepth; M.updateProjectionMatrix(); M.updateMatrixWorld(true);
     (pool ? pool.uPoolM : m.uMirrorM).value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(M.projectionMatrix).multiply(M.matrixWorldInverse);
-    m.uMirror.value = m.pool.value = null; e.renderer.setRenderTarget(m.rt); e.renderer.clear(true, true, false); e.renderer.render(e.scene, M); (pool ? m.pool : m.uMirror).value = m.rt.texture; (pool ? m.poolK : bath ? m.wallK : m.floorK).value = 1;
+    m.uMirror.value = m.pool.value = null; e.renderer.setRenderTarget(m.rt); e.renderer.clear(true, true, false); const gone = bath && spec.mirror.hide ? this.meshes.filter((q) => q.userData.room === spec.mirror.hide && q.visible) : []; gone.forEach((q) => { q.visible = false; }); e.renderer.render(e.scene, M); gone.forEach((q) => { q.visible = true; }); (pool ? m.pool : m.uMirror).value = m.rt.texture; (pool ? m.poolK : bath ? m.wallK : m.floorK).value = 1;
   }
 }
 
-/** The residence a visitor is in: opens the right one of the three on every storey. The others wait, invisible */
+/** The residence a visitor is in: opens the right one on every storey. Each is made when it is first asked for; the others wait, invisible */
 export class Apartment {
-  constructor(engine, { tower, crown, decor }, baked, sent) {
-    this.engine = engine; this.floor = null; this.door = 0; const pics = (sent?.pictures || ART.map((i) => paint(i))).map(picture), grey = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); grey.needsUpdate = true;
-    const mirror = this.mirror = { rt: null, uMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, floorK: { value: 0 }, wallK: { value: 0 }, pool: crown.pool.uPool, poolK: crown.pool.uPoolK, cam: new THREE.PerspectiveCamera() };
-    this.flats = {}; for (const id of Object.keys(TYPES)) this.flats[id] = new Flat(engine, id, { hosts: { tower, crown, decor }, baked: baked[id], flat: sent?.[id], art: { art: pics, flat: grey }, mirror, pool: id === 'penthouse' ? crown.pool : null });
-    this.now = this.flats.signature;
+  constructor(engine, { tower, crown, decor }, pictures) {
+    this.engine = engine; this.hosts = { tower, crown, decor }; this.pictures = pictures; this.floor = null; this.door = 0; this.now = null; this.flats = {}; this.jobs = {}; this.parcels = {}; this.used = []; this.keep = engine.quality.name === 'low' ? 2 : 4;
+    this.mirror = { rt: null, uMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, floorK: { value: 0 }, wallK: { value: 0 }, pool: crown.pool.uPool, poolK: crown.pool.uPoolK, cam: new THREE.PerspectiveCamera() };
     for (const n of ['stone', 'soffit', 'rail']) tower.meshes[n].forEach((m) => m.layers.enable(INTERIOR_LAYER)); for (const n of ['stone', 'soffit', 'rail', 'paver', 'ring', 'under', 'roof', 'coreFrame', 'beds']) crown.meshes[n].layers.enable(INTERIOR_LAYER); // the storey above shades the terrace and the rooms
     for (const n of ['ring', 'under', 'coreFrame', 'coreGlass', 'lamp', 'beds', 'rail']) crown.meshes[n].layers.enable(MIRROR_LAYER); decor.group.traverse((m) => m.layers.enable(MIRROR_LAYER));
-    engine.onPrepass((e) => this.now.reflect(e));
+    engine.onPrepass((e) => this.now?.reflect(e));
   }
-  get group() { return this.now.group; } get data() { return this.now.data; } get plan() { return TYPES[this.now.id].plan; } get type() { return this.now.id; } get isBaked() { return Object.values(this.flats).every((f) => f.isBaked); }
+  get data() { return this.now?.data; } get plan() { return TYPES[this.now?.id || 'signature'].plan; } get type() { return this.now?.id; }
 
+  /** model and light of a residence, fetched without disturbing the picture */
+  fetch(id) { return this.flats[id] ? Promise.resolve() : this.parcels[id] ||= Promise.all([assembleFlat(id), loadLight(id), this.art()]); }
+  art() { return this.paintings ||= paintPictures().then((p) => { const grey = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); grey.needsUpdate = true; return { art: (p || ART.map((i) => paint(i))).map(picture), flat: grey }; }); }
+  has(id) { return !!this.flats[id]; }
+  /** resolves to the residence, complete with materials and reflections */
+  ready(id) {
+    if (this.flats[id]) { this.used = [id, ...this.used.filter((q) => q !== id)]; return Promise.resolve(this.flats[id]); }
+    return this.jobs[id] ||= this.#make(id).finally(() => { delete this.jobs[id]; delete this.parcels[id]; });
+  }
+  async #make(id) {
+    const { engine } = this, [flat, baked, art] = await this.fetch(id), pause = () => new Promise((r) => setTimeout(r, 12));
+    const f = new Flat(engine, id, { hosts: this.hosts, baked, flat, art, mirror: this.mirror, pool: id === 'penthouse' ? this.hosts.crown.pool : null }); await engine.renderer.compileAsync(f.group, engine.camera, engine.scene);
+    await f.captureMoments(f.spec.home, pause, (fn) => { const here = this.now, floor = this.floor; if (floor === f.spec.home) here.open(null); fn(); if (floor === f.spec.home) here.open(floor); else here?.shade(); engine.shadows.renderNear(engine.scene); });
+    this.flats[id] = f; this.used = [id, ...this.used]; for (const q of this.used.slice(this.keep)) if (this.flats[q] !== this.now) { this.flats[q].dispose(); delete this.flats[q]; this.used = this.used.filter((i) => i !== q); }
+    return f;
+  }
+
+  /** the residence of that storey has to be ready() */
   open(floor) {
-    if (floor === this.floor) return; const { engine } = this, next = floor === null ? this.now : this.flats[typeOf(floor)]; if (next !== this.now) this.now.open(null); this.now = next; this.floor = floor;
+    if (floor === this.floor) return; const { engine } = this, next = floor === null ? this.now : this.flats[typeOf(floor)]; if (next !== this.now) this.now?.open(null); this.now = next; this.floor = floor; if (!next) return;
     next.setDoor(this.door); next.open(floor); next.applyLight(engine.evening); engine.shadows.renderNear(engine.scene);
   }
-  setDoor(t) { this.door = t; this.now.setDoor(t); }
+  setDoor(t) { this.door = t; this.now?.setDoor(t); }
   exposureAt(p, t) { return this.now.exposureAt(p, t); }
-  applyLight(t) { this.now.applyLight(t); this.facade?.day.value.set(...this.flats.signature.dayOf(t)); }
+  applyLight(t) { this.now?.applyLight(t); roomDay(this.pictures, t); }
   setLight(id, b) { this.flats[id].setLight(b); }
   captureRooms(...a) { return this.now.captureRooms(...a); }
-  /** every residence photographs its rooms once, on a storey of its own */
-  async capture(rooms, pause = () => {}) {
-    for (const [id, f] of Object.entries(this.flats)) { this.open(f.spec.home); if (id === 'signature') { f.captureFacade(rooms); this.facade = rooms; await pause(); } await f.captureMoments(f.spec.home, pause); } this.open(null);
-  }
 }
 
 /** window panes of the opened storey: from outside they mirror the city, from inside the room */
-function heroGlass(rooms, light, { room, soffit: [s0, s1, reach], shower }) {
-  const F = (v) => v.toFixed(3);
-  const L = rooms.living;
+function heroGlass(rooms, light, { of, room, soffit: [s0, s1, reach], shower }) {
+  const F = (v) => v.toFixed(3), each = (f) => of.map((_, i) => f(i)), inside = {}; of.forEach((id, i) => { const r = rooms[id]; inside[`uR${i}`] = r.uRoom; inside[`uP${i}`] = r.uRoomPos; inside[`uA${i}`] = r.uRoomMin; inside[`uB${i}`] = r.uRoomMax; inside[`uK${i}`] = r.uRoomK; });
   return new THREE.ShaderMaterial({
     name: 'hero-glass', defines: { ...COMMON_DEFINES, INTERIOR: 1 }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
-    uniforms: { ...U, ...light, uK0: L.uRoomK, uK1: rooms.dining.uRoomK, uK2: rooms.bedroom.uRoomK, uK3: rooms.bath.uRoomK, uR0: L.uRoom, uP0: L.uRoomPos, uA0: L.uRoomMin, uB0: L.uRoomMax, uR1: rooms.dining.uRoom, uP1: rooms.dining.uRoomPos, uA1: rooms.dining.uRoomMin, uB1: rooms.dining.uRoomMax, uR3: rooms.bath.uRoom, uP3: rooms.bath.uRoomPos, uA3: rooms.bath.uRoomMin, uB3: rooms.bath.uRoomMax, uR2: rooms.bedroom.uRoom, uP2: rooms.bedroom.uRoomPos, uA2: rooms.bedroom.uRoomMin, uB2: rooms.bedroom.uRoomMax },
+    uniforms: { ...U, ...light, ...inside },
     vertexShader: 'attribute vec4 color; varying vec3 vWp; varying vec3 vN; varying vec2 vUv; flat varying float vK; void main(){ vK = color.r; vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.); vWp = wp.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * wp; }',
     fragmentShader: `${HASH}${NOISE}${WORLD_PARS}${SHADOW_PARS}${BRDF}${LINES} varying vec3 vWp; varying vec3 vN; varying vec2 vUv; flat varying float vK;
-      uniform samplerCube uReflA, uReflB, uR0, uR1, uR2, uR3; uniform vec3 uP3, uA3, uB3, uP0, uA0, uB0, uP1, uA1, uB1, uP2, uA2, uB2, uBounce, uWarm; uniform vec4 uLight; uniform float uK0, uK1, uK2, uK3;
+      uniform samplerCube uReflA, uReflB, ${each((i) => `uR${i}`)}; uniform vec3 ${each((i) => `uP${i}, uA${i}, uB${i}`)}, uBounce, uWarm; uniform vec4 uLight; uniform float ${each((i) => `uK${i}`)};
       vec3 boxed(vec3 r, vec3 lo, vec3 hi, vec3 c){ vec3 i = 1. / (abs(r) + 1e-4) * sign(r), m = max((hi - vWp) * i, (lo - vWp) * i); return vWp + r * max(0., min(min(m.x, m.y), m.z)) - c; }
       void main(){
         vec3 V = normalize(cameraPosition - vWp), N = normalize(vN); bool out_ = dot(N, V) > 0.; if (!out_) N = -N;
         float id = floor(vWp.x * .9) + floor(vWp.z * .7) * 7.; vec3 T = normalize(cross(vec3(0., 1., 0.), N)); vec3 n = normalize(N + T * (hash11(id) - .5) * .006 + vec3(0., 1., 0.) * (hash11(id + 3.) - .5) * .006);
-        float nv = max(dot(n, V), 1e-3), F = .05 + .95 * pow(1. - nv, 5.); vec3 R = reflect(-V, n), refl; float a;
+        float nv = clamp(dot(n, V), 1e-3, 1.), F = .05 + .95 * pow(1. - nv, 5.); vec3 R = reflect(-V, n), refl; float a;
         if (out_ && vK < .06) { refl = mix(textureLod(uReflA, R, 0.).rgb, textureLod(uReflB, R, 0.).rgb, uEnvMix); float o = max(1e-3, dot(R, N)), y = vWp.y - uA0.y; float up = smoothstep(${F(s0)}, ${F(s1)}, y + R.y / o * ${F(reach)}), dn = smoothstep(.12, .02, y + R.y / o * ${F(reach)});
           vec3 day = envAt(N, ENV_MAX_LOD); refl = mix(refl, vec3(.60, .555, .485) * (day * .3 + uBounce * .55 + uWarm * .3), up); refl = mix(refl, vec3(.50, .455, .395) * (day * .45 + uSunCol * .10), dn * .9); F = clamp(F * 1.9 + .05, 0., 1.); a = F + (1. - F) * .20; }
         else if (vK > .06) { refl = textureLod(uR3, boxed(R, uA3, uB3, uP3), .35).rgb * uK3; a = F + (1. - F) * .05; }
-        else { int q = ${room}; refl = q == 0 ? textureLod(uR0, boxed(R, uA0, uB0, uP0), .35).rgb * uK0 : q == 1 ? textureLod(uR1, boxed(R, uA1, uB1, uP1), .35).rgb * uK1 : q == 2 ? textureLod(uR2, boxed(R, uA2, uB2, uP2), .35).rgb * uK2 : textureLod(uR3, boxed(R, uA3, uB3, uP3), .35).rgb * uK3; F = clamp(F * 1.7, 0., 1.); a = F + (1. - F) * .06; }
+        else { int q = ${room}; refl = ${each((i) => `${i < of.length - 1 ? `q == ${i} ? ` : ''}textureLod(uR${i}, boxed(R, uA${i}, uB${i}, uP${i}), .35).rgb * uK${i}`).join(' : ')}; F = clamp(F * 1.7, 0., 1.); a = F + (1. - F) * .06; }
         vec3 col = refl * F;
         if (dot(vN, uSunDir) > 0.) { vec3 H = normalize(uSunDir + V); float s = sunShadow(vWp, vN) * (vK > .06 ? .3 : 1.); if (out_) col += uSunCol * s * D_GGX(.0008, max(dot(n, H), 0.)) * .010 * F; col += uSunCol * s * .0035 * (.4 + vnoise(vWp.xy * 6. + vWp.z * 5.)); }
         if (vK > .06) { vec2 aa = fwidth(vUv) + 1e-5; float e = lineCov(abs(vUv.y - ${F(shower)}), .014, aa.y); col += vec3(.20, .28, .25) * e * .4; a = max(a, e * .6); }

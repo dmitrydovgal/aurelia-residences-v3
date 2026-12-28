@@ -3,7 +3,7 @@ import { U } from '../engine/uniforms.js';
 
 /** sharp cubes of what the façade sees (sky, city, river), one per key moment; window panes and balustrades reflect them */
 export class Reflections {
-  constructor(engine) { this.engine = engine; this.size = engine.quality.name === 'high' ? 1024 : 512; this.cubes = []; }
+  constructor(engine) { this.engine = engine; this.size = engine.quality.name === 'high' ? 1536 : engine.quality.name === 'medium' ? 768 : 512; this.cubes = []; }
 
   capture(objects, moments = [0, 1, 2], position = new THREE.Vector3(0, 50, 0)) {
     const { engine } = this, r = engine.renderer, scene = new THREE.Scene(), parents = objects.map((o) => o.parent);
@@ -11,7 +11,7 @@ export class Reflections {
     const cam = new THREE.CubeCamera(0.5, 9000, null); cam.position.copy(position);
     const old = r.getRenderTarget(), auto = r.autoClear; r.autoClear = true; U.uRaw.value = 1;
     moments.forEach((t, k) => {
-      const rt = this.cubes[k] ||= new THREE.WebGLCubeRenderTarget(this.size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
+      const rt = this.cubes[k] ||= new THREE.WebGLCubeRenderTarget(this.size, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, generateMipmaps: false, minFilter: THREE.LinearFilter } /* 4 bytes a pixel instead of 8: sharper reflections for the same memory */);
       cam.renderTarget = rt; engine.sky.apply(t, 0); engine.sky.material.uniforms.uDetail.value = 0; U.uRaw.value = 1;
       cam.updateMatrixWorld(true); cam.update(r, scene);
     });

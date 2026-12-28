@@ -47,6 +47,8 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
+export const ROOM_SIZE = 768;   // pixels of one room in rooms.ktx2
+
 /** reflections of the city: two sharp captures blended like the environment (world/capture.js) */
 const SHARP = /* glsl */ `
 uniform samplerCube uReflA, uReflB;
@@ -55,16 +57,17 @@ vec3 sharpEnv(vec3 d){ return mix(textureLod(uReflA, d, 0.).rgb, textureLod(uRef
 
 /**
  * Window of a floor nobody is visiting. Nothing is behind it: the shader looks into a room by intersecting the view ray with the
- * room's box and reading a picture captured inside the real apartment, then adds a curtain, a column, and what the pane reflects.
+ * room's box and reading a picture taken inside one of the real residences (engine/photo.js, rooms.ktx2), then adds curtains or a blind, a column, and what the
+ * pane reflects. Every flat has furniture, lamps and habits of its own: the lights come on one after another while the evening falls.
  */
 export function facadeGlass({ rooms, noise }) {
   return new THREE.ShaderMaterial({
-    name: 'facade-glass', defines: { ...COMMON_DEFINES },
-    uniforms: { ...U, uRoomA: rooms.a, uRoomB: rooms.b, uRoomC: rooms.c, uRoomOn: rooms.on, uRoomDay: rooms.day, uRoomSize: rooms.size, uNoise: { value: noise }, uBase: { value: new THREE.Vector4(19.4, 3.6, 5, 3.05) } },
+    name: 'facade-glass', defines: { ...COMMON_DEFINES, ROOM_SIZE: `${ROOM_SIZE}.` },
+    uniforms: { ...U, uRooms: rooms.map, uRoomBox: rooms.box, uRoomVar: rooms.variants, uRoomOn: rooms.on, uRoomDay: rooms.day, uNoise: { value: noise }, uBase: { value: new THREE.Vector4(19.4, 3.6, 5, 3.05) } },
     vertexShader: GLASS_VERT,
     fragmentShader: `${HASH}${NOISE}${WORLD_PARS}${SHADOW_PARS}${BRDF}${SHARP}
       varying vec3 vWp; varying vec3 vN; varying vec2 vUv; varying vec4 vBake; flat varying vec4 vTint; flat varying vec4 vInst;
-      uniform vec3 uBounce, uWarm, uRoomDay; uniform float uFloorGlow[24], uPick, uRoomOn, uRoomSize; uniform samplerCube uRoomA, uRoomB, uRoomC; uniform sampler2D uNoise; uniform vec4 uBase;
+      uniform vec3 uBounce, uWarm, uRoomDay; uniform float uFloorGlow[24], uPick, uRoomOn, uRoomVar; uniform mediump sampler2DArray uRooms; uniform vec4 uRoomBox[18]; uniform sampler2D uNoise; uniform vec4 uBase;
       // room boxes in floor space; w of lo: which capture, w of hi: 1 when the room faces the city (capture turned round)
       void roomBox(int id, out vec4 lo, out vec4 hi){
         if (id == 0) { lo = vec4(-9.9, 0., .2, 0.); hi = vec4(-1.3, 3.04, 11.42, 0.); }
@@ -75,8 +78,9 @@ export function facadeGlass({ rooms, noise }) {
         else if (id == 5) { lo = vec4(-2.2, 0., -11.9, 1.); hi = vec4(3.6, 3.04, -4.5, 1.); }
         else { lo = vec4(3.6, 0., -11.9, 2.); hi = vec4(9.9, 3.04, -.2, 1.); }
       }
-      // the captured flat (Apartment.captureFacade): lamps in rgb, daylight in alpha, below zero where one looks out through another window
-      vec4 roomPicture(vec3 q, float which, float lod){ return which < .5 ? textureLod(uRoomA, q, lod) : which < 1.5 ? textureLod(uRoomB, q, lod) : textureLod(uRoomC, q, lod); }
+      // the photographed room as an octahedron: lamps in rgb, daylight in alpha, zero where one looks out through another window
+      vec4 roomPicture(vec3 q, float layer, float lod){ q /= abs(q.x) + abs(q.y) + abs(q.z); vec2 p = q.y >= 0. ? q.xz : (1. - abs(q.zx)) * vec2(q.x < 0. ? -1. : 1., q.z < 0. ? -1. : 1.); float e = .5 * exp2(lod) / ROOM_SIZE;
+        return textureLod(uRooms, vec3(clamp(p * .5 + .5, e, 1. - e), layer), lod); }
       void main(){
         vec3 V = normalize(cameraPosition - vWp), N = normalize(vN); float fl = vInst.x;
         vec3 P = vec3(vWp.x, vUv.y, vWp.z), D = -V;
@@ -86,15 +90,17 @@ export function facadeGlass({ rooms, noise }) {
         vec3 iv = 1. / (D + sign(D) * 1e-5), tA = (lo.xyz - P) * iv, tB = (hi.xyz - P) * iv, tm = max(tA, tB); float t = min(min(tm.x, tm.y), tm.z);
         vec3 hit = P + D * t, c = (lo.xyz + hi.xyz) * .5, hs = (hi.xyz - lo.xyz) * .5, q = (hit - c) / hs;
         if (hi.w > .5) q.xz = -q.xz; if (seed > .5 && id > 3) q.x = -q.x;
-        vec3 cap = q * vec3(lo.w < .5 ? 4.3 : lo.w < 1.5 ? 2.9 : 2.65, 1.52, lo.w < 1.5 ? 5.6 : 3.4) - vec3(0., .08, 0.);
+        float layer = lo.w * uRoomVar + min(uRoomVar - 1., floor(hash12(vec2(fl * 5.3 + 1., float(id) * 3.1 + 2.)) * uRoomVar)); vec4 rb = uRoomBox[int(layer + .5)]; vec3 cap = q * rb.xyz - vec3(0., rb.w, 0.);
         float lamp = seed < .14 ? .06 : mix(.42, 1.30, hash12(vec2(seed * 91., fl))); float night = smoothstep(.10, .72, uNight), glow = uFloorGlow[int(fl + .5)];
-        float lit = mix(.22, 1., night) * mix(lamp, 1.5, glow) * (1. - .55 * uPick * (1. - glow)) + glow * 2.1;   // lights go on where one points, and down elsewhere
+        float dusk = uNight + .06 + .24 * (1. - exp(-uTime / 80.)), when = .04 + .60 * hash12(vec2(seed * 53., fl + 9.)), home = smoothstep(when, when + .05, dusk);
+        float lit = mix(.03, mix(.55, 1., night), home) * mix(lamp, 1.5, glow) * (1. - .55 * uPick * (1. - glow)) + glow * 2.1;   // lights go on where one points, and down elsewhere
         vec3 room, warm = vec3(1.55, .92, .44);
         vec3 day = envAt(N, ENV_MAX_LOD);
         float depthIn = max(0., dot(hit - P, -N));
         if (uRoomOn > .5) {
-          vec2 px = fwidth(vWp.xz) + fwidth(vWp.y); float k = max(abs(cap.x), max(abs(cap.y), abs(cap.z))), lod = log2(max(1e-3, max(px.x, px.y)) * (1. + depthIn * .02) * uRoomSize / (2. * k)) - .35;
-          vec4 c = roomPicture(cap, lo.w, max(0., lod)); room = c.rgb * vec3(1.06, 1., .90) * lit * 3.4 + max(0., c.a) * uRoomDay * .8 + max(0., -c.a) * sharpEnv(D); }
+          vec2 px = fwidth(vWp.xz) + fwidth(vWp.y); float lod = max(0., log2(max(1e-3, max(px.x, px.y)) * (1. + depthIn * .02) * ROOM_SIZE / (3.2 * length(cap))) - .35);
+          vec4 c = roomPicture(cap, layer, lod); vec3 e = min(c.rgb * c.rgb, vec3(.93)), lampC = mix(vec3(1.12, .98, .80), vec3(.98, 1.02, 1.08), hash12(vec2(seed * 17., 4.))); float d = max(0., c.a - .1) / .9; d = min(d * d, .93); float out_ = 1. - smoothstep(.0, .1, c.a);
+          room = e / (1. - e) * lampC * lit * 3.4 + d / (1. - d) * uRoomDay * .8 + out_ * sharpEnv(D); }
         else { // no capture yet: plain walls, a cove along the ceiling
           float k = max(max(abs(q.x), abs(q.y)), abs(q.z)); vec3 a = abs(q) / k; float cv = smoothstep(.55, 1., q.y);
           room = (a.y > .999 ? (q.y > 0. ? vec3(.62) : vec3(.40, .36, .31)) : vec3(.34, .22, .13)) * warm * lit * (.35 + cv * 1.4 + .3 * hash12(floor(q.xz * 5.))); }
@@ -104,26 +110,30 @@ export function facadeGlass({ rooms, noise }) {
           if (h > 0.) { float s = (-B - sqrt(h)) / A; if (s > 0. && s < t) { t = s; vec3 nn = vec3((o + d2 * s) / .35, 0.).xzy; room = vec3(.40, .375, .34) * (day * .42 * (.5 + .5 * dot(nn, N)) + uSunCol * max(0., dot(nn, uSunDir)) * .55 * step(.0, dot(N, uSunDir)) + warm * lit * .16 * (1. + dot(nn, -N))); } } }
         // ---- sheer curtains, 25 cm behind the glass
         { float dn = max(.05, dot(D, -N)), s = .25 / dn; vec3 h = P + D * s; float u = vUv.x + dot(D * s, normalize(cross(vec3(0., 1., 0.), N)));
-          float w = vTint.w * 4., r1 = hash12(vec2(pane * 311. + fl * 17., 5.)), r2 = hash12(vec2(pane * 97. + fl * 31., 9.));
-          float cover = r1 < .13 ? 1. : r1 < .46 ? .24 + .30 * r2 : 0.; bool left = r2 > .5; float x = left ? u / w : 1. - u / w;
+          float w = vTint.w * 4., r1 = hash12(vec2(pane * 311. + fl * 17., 5.)), r2 = hash12(vec2(pane * 97. + fl * 31., 9.)), r3 = hash12(vec2(seed * 71., fl + 5.)); // r3: the whole flat has the same cloth
+          float cover = r1 < .11 ? 1. : r1 < .48 ? .22 + .30 * r2 : 0.; bool left = r2 > .5; float heavy = step(.62, r3), hang = smoothstep(2.9, .2, h.y);
+          u += hang * (sin(uTime * .42 + pane * 40. + fl) + .5 * sin(uTime * .93 + u * 1.7)) * .016; float x = left ? u / w : 1. - u / w; // a breath of air
           if (cover > 0. && s < t && h.y < 2.96) { float edge = smoothstep(cover + .015, cover - .015, x);
             float ph = u * 46. + 2.2 * sin(u * 9. + pane * 40.), f = .5 + .5 * sin(ph), g = cos(ph);
-            vec3 cl = vec3(.70, .67, .61) * (day * (.20 + .17 * f) + uSunCol * max(0., dot(normalize(N + normalize(cross(vec3(0., 1., 0.), N)) * g * .7), uSunDir)) * .42 * vBake.w + warm * lit * (.20 + .12 * f));
-            room = mix(room, cl, edge * (.72 + .22 * f)); } }
+            vec3 dye = r3 < .62 ? vec3(.70, .67, .61) : r3 < .74 ? vec3(.40, .33, .25) : r3 < .86 ? vec3(.30, .31, .32) : r3 < .94 ? vec3(.42, .22, .14) : vec3(.20, .25, .20);
+            vec3 cl = dye * (day * (.20 + .17 * f) + uSunCol * max(0., dot(normalize(N + normalize(cross(vec3(0., 1., 0.), N)) * g * .7), uSunDir)) * .42 * vBake.w + warm * lit * (.20 + .12 * f));
+            room = mix(room, cl, edge * mix(.72 + .22 * f, 1., heavy)); }
+          else if (r1 > .90 && s < t) { float drop = 2.96 - (.45 + 1.5 * r2), aa = fwidth(h.y) + .004, on = smoothstep(drop - aa, drop + aa, h.y); vec3 bl = mix(vec3(.62, .58, .51), vec3(.30, .27, .23), step(.5, r3)) * (day * .30 + uSunCol * max(0., dot(N, uSunDir)) * .34 * vBake.w + warm * lit * .30); // roller blind
+            room = mix(room, bl * (1. - .5 * smoothstep(drop + .05, drop + .02, h.y)), on * .95); } }
         room *= vec3(.74, .85, .82) * .80;                                      // body tint of the insulated unit
         // ---- reflection: every pane sits a little differently in its frame
         vec3 Tn = normalize(cross(vec3(0., 1., 0.), N)); vec2 tilt = (vec2(pane, vTint.y) - .5) * .016 + (hash22(vec2(fl, pane * 77.)) - .5) * .012;
         vec2 wav = (textureLod(uNoise, vUv * .11 + pane * 7. + fl * .13, 2.).rg - .5) * .020;
-        vec3 n = normalize(N + Tn * (tilt.x + wav.x) + vec3(0., 1., 0.) * (tilt.y + wav.y)); float nv = max(dot(n, V), 1e-3);
+        vec3 n = normalize(N + Tn * (tilt.x + wav.x) + vec3(0., 1., 0.) * (tilt.y + wav.y)); float nv = clamp(dot(n, V), 1e-3, 1.);
         vec3 R = reflect(-V, n); vec3 refl = sharpEnv(R);
         // the terrace slabs above and below are part of the reflection
         { float out_ = max(1e-3, dot(R, N)), dep = vBake.x * 4., depA = vBake.y * 4.; float yo = vUv.y + R.y / out_ * depA, yu = vUv.y + R.y / out_ * dep;
           float up = smoothstep(2.96, 3.06, yo), dn = smoothstep(.12, .02, yu);
           vec3 sof = vec3(.60, .555, .485) * (envAt(vec3(0., -1., 0.), ENV_MAX_LOD) * .45 + day * .16 + uBounce * .55 + uWarm * .22 + vec3(1.5, .85, .38) * glow * .5), flo = vec3(.50, .455, .395) * (day * .45 + uSunCol * .13 * vBake.w + uWarm * .10);
           refl = mix(refl, sof, up); refl = mix(refl, flo, dn * .92); }
-        float F = .052 + .948 * pow(1. - nv, 5.); F = clamp(F * 1.9 + .075, 0., 1.) * (1. - .45 * glow);  // two panes and a solar coating
+        float F = .052 + .948 * pow(1. - nv, 5.); F = clamp(F * 2.0 + .105, 0., 1.) * (1. - .45 * glow);  // two panes and a solar coating
         float sh = 0.; vec3 spec = vec3(0.);
-        if (dot(N, uSunDir) > 0.) { sh = sunShadow(vWp, N); vec3 H = normalize(uSunDir + V); float nh = max(dot(n, H), 0.); spec = uSunCol * sh * (D_GGX(.00012, nh) * .0009 + D_GGX(.004, nh) * .012) * F * 12.; }
+        if (dot(N, uSunDir) > 0.) { sh = sunShadow(vWp, N); vec3 H = normalize(uSunDir + V); float nh = clamp(dot(n, H), 0., 1.); spec = uSunCol * sh * (D_GGX(.00012, nh) * .0009 + D_GGX(.004, nh) * .012) * F * 12.; }
         // a trace of dust on the outer pane catches the low sun
         vec3 dust = vec3(.55, .50, .44) * (uSunCol * max(0., dot(N, uSunDir)) * sh * .020 + day * .010);
         vec3 col = room * (1. - F) + refl * F * vec3(.96, 1., 1.01) + spec + dust + vec3(1.9, 1.08, .46) * glow * .38;
@@ -146,7 +156,7 @@ export function clearGlass({ inst = false, name = 'clear-glass', tint = [0.80, 0
         vec3 V = normalize(cameraPosition - vWp), N = normalize(vN); if (dot(N, V) < 0.) N = -N;
         float id = floor(vUv.x / uJ); vec3 Tn = normalize(cross(vec3(0., 1., 0.), N));
         vec3 n = normalize(N + Tn * (hash12(vec2(id, vInst.x)) - .5) * .02 + vec3(0., 1., 0.) * (hash12(vec2(id + 9., vInst.x)) - .5) * .01);
-        float nv = max(dot(n, V), 1e-3), F = clamp((.045 + .955 * pow(1. - nv, 5.)) * 1.7, 0., 1.);
+        float nv = clamp(dot(n, V), 1e-3, 1.), F = clamp((.045 + .955 * pow(1. - nv, 5.)) * 1.7, 0., 1.);
         vec3 refl = sharpEnv(reflect(-V, n)); float sky = vBake.x;
         // polished edges: the green depth of the pane shows at the top and in the gaps
         vec2 aa = fwidth(vUv) + 1e-5; float e = max(lineCov(abs(vUv.y - uTop), .018, aa.y), lineCov(gridDist(vUv.x, uJ), .014, aa.x) * .8);

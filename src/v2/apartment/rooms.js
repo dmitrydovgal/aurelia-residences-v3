@@ -52,7 +52,7 @@ function dining(k) {
 
 export function front(k, x0, x1, y0, y1, z, seed, { mat = 'panel', t = 0.02, grain = 'y' } = {}) { const r = rng(seed); k.g(mat).color(1, 1, 1, r()).box(x0 + 0.0015, y0 + 0.0015, z, x1 - 0.0015, y1 - 0.0015, z + t, { bevel: 0.002, bseg: 1, seg: 0.16, grain }); }
 
-function kitchen(k) {
+export function kitchen(k, { ceil = LOW } = {}) {
   k.in('kitchen', () => {
     /* tall units and the working niche along the back wall */
     const D = 0.60, T = 2.70, body = (x0, x1, y0, y1, d = D) => k.g('gap').box(x0, y0, 0.0, x1, y1, d, { skip: 'z' });
@@ -88,7 +88,7 @@ function kitchen(k) {
       k.at(0.18, h, -0.05, () => { vase(k, 'bowl', 0.185, 0.095, 'stoneware', [0.50, 0.46, 0.42]); const r = rng(3), g = k.g('paint'); for (let i = 0; i < 8; i++) { const a = i * 2.4, d = i < 5 ? 0.080 : 0.035, c = r.chance(0.5) ? [0.52, 0.20, 0.03] : [0.42, 0.30, 0.04]; g.color(...c).at(Math.cos(a) * d, (i < 5 ? 0.062 : 0.115) + 0.01 * r(), Math.sin(a) * d, () => g.lathe([[0.001, -0.036], [0.018, -0.033], [0.033, -0.016], [0.037, 0.002], [0.031, 0.021], [0.016, 0.033], [0.004, 0.030]].map(([a2, b]) => ({ r: a2, y: b })), 16)); } });
       k.at(1.15, h, -0.18, () => bookStack(k, 2, 2, 0.25, 0.19), 0.2); k.block(0, 0, L, W);
       { // a long brass bar over the island: light on the worktop and, from its upper side, on the ceiling
-        const y = 1.985, a = 1.16; k.g('brass').box(-a, y, -0.021, a, y + 0.034, 0.021, { bevel: 0.003, bseg: 1, seg: 0.2 }); const w = k.g('black'); for (const x of [-0.86, 0.86]) w.tube([[x, y + 0.03, 0], [x, LOW, 0]], 0.0013, 5, { caps: false }).at(x, 0, 0, () => w.cylinder(0.03, LOW - 0.014, LOW, 20));
+        const y = 1.985, a = 1.16; k.g('brass').box(-a, y, -0.021, a, y + 0.034, 0.021, { bevel: 0.003, bseg: 1, seg: 0.2 }); const w = k.g('black'); for (const x of [-0.86, 0.86]) w.tube([[x, y + 0.03, 0], [x, ceil, 0]], 0.0013, 5, { caps: false }).at(x, 0, 0, () => w.cylinder(0.03, ceil - 0.014, ceil, 20));
         k.g('glow').color(1, 1, 1, 0.8).box(-a + 0.012, y - 0.0012, -0.014, a - 0.012, y + 0.001, 0.014, { skip: 'Y' }); for (let i = 0; i < 4; i++) { const x = -a + (i + 0.5) * a / 2; k.rectLight([x, y - 0.003, 0], [a / 4, 0, 0], [0, 0, 0.014], clear(30)); k.rectLight([x, y + 0.037, 0], [-a / 4, 0, 0], [0, 0, 0.014], clear(21)); }
       }
     });

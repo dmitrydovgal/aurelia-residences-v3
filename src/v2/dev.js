@@ -21,8 +21,10 @@ export function installDevTools(engine, world, exp = null) {
     return { ms: +ms.toFixed(2), calls: r.info.render.calls, tris: r.info.render.triangles };
   };
   /** `rooms('a', { living: 0, bath: 2 })`: stills of rooms from where a visitor starts, room → evening */
-  const rooms = async (prefix, list, o = {}) => { const { homeOf } = await import('./apartment/homes.js'), ROOMS = homeOf(world.apartment.floor).rooms, y = world.apartment.group.position.y, out = []; for (const [k, t] of Object.entries(list)) { const [id, v] = k.split(':'), r = ROOMS[id], e = o.eye?.[k] || r.eye, l = o.look?.[k] || r.look; engine.evening = t; if (o.passes) world.apartment.captureRooms(o.passes); const q = await shot({ w: 1600, h: 900, fov: 60, evening: t, bias: world.apartment.exposureAt({ x: e[0], z: e[2] }, t), ...o, name: `${prefix}-${id}${v || ''}`, pos: [e[0], e[1] + y, e[2]], look: [l[0], l[1] + y, l[2]] }); out.push(`${id} ${q.ms}ms ${q.tris} ${q.calls}`); } engine.evening = 0; return out.join(' | '); };
+  world.apartment.keep = 6; const visit = async (floor) => { const { typeOf } = await import('./apartment/homes.js'); await world.apartment.ready(typeOf(floor)); world.apartment.open(floor); };
+  const rooms = async (prefix, list, o = {}) => { world.clouds.amount = 0; const { homeOf } = await import('./apartment/homes.js'); if (o.floor) await visit(o.floor); const ROOMS = homeOf(world.apartment.floor).rooms, y = world.apartment.now.group.position.y, out = []; for (const [k, t] of Object.entries(list)) { const [id, v] = k.split(':'), r = ROOMS[id], e = o.eye?.[k] || r.eye, l = o.look?.[k] || r.look; engine.evening = t; if (o.passes) world.apartment.captureRooms(o.passes); const q = await shot({ w: 1600, h: 900, fov: 60, evening: t, bias: world.apartment.exposureAt({ x: e[0], z: e[2] }, t), ...o, name: `${prefix}-${id}${v || ''}`, pos: [e[0], e[1] + y, e[2]], look: [l[0], l[1] + y, l[2]] }); out.push(`${id} ${q.ms}ms ${q.tris} ${q.calls}`); } engine.evening = 0; return out.join(' | '); };
   const bake = async (o) => (await import('./bake/apartment.js')).bakeApartment(engine, world, o);
+  const facade = async (l) => (await import('./bake/rooms.js')).photographRooms(engine, world, l);
   /** a series of views `{ a: [px, py, pz, lx, ly, lz, fov, evening] }` → `<prefix>-a.jpg` */
   const board = async (prefix, list, o = {}) => { const out = []; for (const [k, v] of Object.entries(list)) { const q = await shot({ w: 960, h: 540, near: 0.3, bias: 1, ...o, name: `${prefix}-${k}`, pos: v.slice(0, 3), look: v.slice(3, 6), fov: v[6], evening: v[7] }); out.push(`${k} ${q.ms}ms`); } return out.join(' | '); };
   /** plays `sec` seconds of the visit frame by frame, whatever the browser thinks of background tabs; every `each` seconds a picture is stored as `<name>-<n>.jpg` */
@@ -31,5 +33,14 @@ export function installDevTools(engine, world, exp = null) {
     while (t < sec - 1e-6) { const a = performance.now(); engine.frame(dt); cpu += performance.now() - a; k++; t += dt; go?.(t); if (name && t >= next) { next += each; const e = exp.frozen; exp.frozen = true; const blob = await engine.still({ w, h, fov: engine.camera.fov, near: engine.camera.near, evening: engine.evening }); exp.frozen = e; await fetch(`/__v2/shot?name=${name}-${n}.jpg`, { method: 'POST', body: blob }); pics.push(`${n}:${t.toFixed(2)}`); n++; } if (k % 12 === 0) await new Promise((r) => setTimeout(r)); }
     engine.paused = keep; return { cpu: +(cpu / k).toFixed(1), pics: pics.join(' ') };
   };
-  window.__v2 = { exp, play, board, THREE, U, engine, world, shot, bench, bake, rooms };
+  /** the story as visitors see it: `story('x', [0, 1.5, 3.6])` → `<prefix>-0.jpg` … */
+  const story = async (prefix, list, o = {}) => { const { storyView } = await import('./experience/story.js'), out = []; for (const u of list) { const v = storyView(u), keep = world.clouds.amount; world.clouds.amount = Math.max(0, 1 - u); engine.shift.set(v.shift, 0); const q = await shot({ w: 960, h: 540, near: 0.08, bias: 1, ...o, name: `${prefix}-${u}`, pos: v.pos.toArray(), look: v.look.toArray(), fov: v.fov, evening: v.evening }); engine.shift.set(0, 0); world.clouds.amount = keep; out.push(`${u} ${q.ms}ms`); } return out.join(' | '); };
+  /** with ?strict: pixels that are not numbers in the picture, and with them everything the reflections have caught. `audit({ name: [px, py, pz, lx, ly, lz, fov, evening] })` */
+  const audit = async (list) => {
+    const r = engine.renderer, bad = {}, count = (rt, w, h) => { const px = new Uint16Array(w * h * 4); r.readRenderTargetPixels(rt, 0, 0, w, h, px); let n = 0; for (let i = 0; i < px.length; i += 4) if ((px[i] & 0x7c00) === 0x7c00 || (px[i + 1] & 0x7c00) === 0x7c00 || (px[i + 2] & 0x7c00) === 0x7c00) n++; return n; };
+    for (const [k, v] of Object.entries(list)) { engine.draw = (t) => { Object.getPrototypeOf(engine).draw.call(engine, t); bad[k] = count(engine.post.main, 960, 540); }; try { await engine.still({ w: 960, h: 540, near: 0.05, pos: v.slice(0, 3), look: v.slice(3, 6), fov: v[6], evening: v[7] }); } finally { delete engine.draw; } }
+    return { ...bad, strict: window.__strict || 'off: open the page with ?strict' };
+  };
+  const freeze = () => { engine.paused = true; exp.frozen = true; engine.post.grade.uFade.value = 0; };
+  window.__v2 = { visit, facade, story, freeze, exp, play, board, audit, THREE, U, engine, world, shot, bench, bake, rooms };
 }

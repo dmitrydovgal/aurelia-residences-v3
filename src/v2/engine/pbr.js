@@ -48,7 +48,8 @@ void main(){
   #ifdef WIND
   { vec3 o = M[3].xyz; float w = color.a; float ph = dot(o.xz, vec2(.13, .17)) + dot(P, vec3(.9, .4, .7));
     wp.xz += vec2(sin(uTime * 1.1 + ph) + .5 * sin(uTime * 2.7 + ph * 2.3), cos(uTime * .9 + ph * 1.3)) * WIND * w;
-    wp.y += sin(uTime * 1.7 + ph * 1.7) * WIND * .4 * w; }
+    wp.y += sin(uTime * 1.7 + ph * 1.7) * WIND * .4 * w;
+    float gust = .5 + .5 * sin(uTime * .37 - dot(o.xz, vec2(.021, .013))) * sin(uTime * .13 + o.x * .004); wp.xz += vec2(.86, .50) * gust * gust * (P.y * .16 + sin(uTime * 2.1 + ph) * .7) * WIND * w; }
   #endif
   vWp = wp.xyz;
   vN = normalize(mat3(M) * Nn);
@@ -104,7 +105,7 @@ void main(){
   if (tn.x != 0. || tn.y != 0.) { tn.z = sqrt(max(.05, 1. - dot(tn.xy, tn.xy))); N = perturb(N, vWp, vUv, tn); }
   rgh = clamp(rgh, .03, 1.);
   { vec3 dx = dFdx(N), dy = dFdy(N); float k = min(.18, .35 * (dot(dx, dx) + dot(dy, dy))); rgh = sqrt(sqrt(min(1., rgh * rgh * rgh * rgh + k))); } // specular antialiasing
-  float nv = max(dot(N, V), 1e-3), a = rgh * rgh;
+  float nv = clamp(dot(N, V), 1e-3, 1.), a = rgh * rgh;
   vec3 f0 = mix(vec3(f0d), alb, met), dif = alb * (1. - met);
   vec3 R = reflect(-V, N); R = normalize(mix(R, N, a * a * .6));
   vec3 col = vec3(0.);
@@ -151,7 +152,7 @@ void main(){
   if (nl > 0.) {
     sh = sunShadow(vWp, Ng) * SUNVIS;
     if (sh > 0.) {
-      vec3 H = normalize(uSunDir + V); float nh = max(dot(N, H), 0.), vh = max(dot(V, H), 0.);
+      vec3 H = normalize(uSunDir + V); float nh = clamp(dot(N, H), 0., 1.), vh = clamp(dot(V, H), 0., 1.);
       vec3 F = F_Sch(f0, vh);
       col += uSunCol * nl * sh * (dif * (1. - F) + F * D_GGX(a * a, nh) * V_SmithFast(a, nv, nl) * AUR_PI * SPEC_K);
     }

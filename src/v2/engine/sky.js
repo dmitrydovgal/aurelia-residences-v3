@@ -6,9 +6,11 @@ import { U, COMMON_DEFINES, ENV_SIZE } from './uniforms.js';
  * One analytic evening sky, three moments of it (golden hour → dusk → night) and everything in between.
  * The same GLSL function paints the backdrop at full resolution and the environment cubes that light the scene, so
  * reflections, ambient light, haze and backdrop can never disagree.
+ * The clouds are photographed (engine/photo.js): `photo` tints the picture, `look` is its saturation, how far its brightness is held back and its share.
  */
 export const SUN_AZIMUTH = 50 * Math.PI / 180;   // from +z (river) towards +x
-export const SUN_ELEVATION = 8.5 * Math.PI / 180;
+const SUN_DEG = 7;                                // low enough for shadows eight times as long as the houses are high
+export const SUN_ELEVATION = SUN_DEG * Math.PI / 180;
 export const sunDirection = (el = SUN_ELEVATION, az = SUN_AZIMUTH) =>
   new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
 
@@ -17,20 +19,20 @@ export const sunDirection = (el = SUN_ELEVATION, az = SUN_AZIMUTH) =>
  * away from the sun (0) and on its side (1), one zenith; G: halo; C: clouds away / sunward side of the light; w: how wide the glow spreads.
  */
 const KEYS = [
-  { // golden hour
-    Z: [0.30, 0.60, 1.10], T0: [0.62, 1.03, 1.55], M0: [0.90, 1.12, 1.26], H0: [0.92, 0.83, 0.75], T1: [1.95, 2.25, 2.25], M1: [3.30, 2.75, 1.75], H1: [3.50, 1.78, 0.56],
-    G: [7.5, 5.4, 2.9], C0: [0.62, 0.62, 0.70], C1: [3.1, 2.55, 1.95], ground: [0.16, 0.135, 0.115], w: [0.10, 0.75],
-    disc: 90, cloud: 0.50, stars: 0, sun: [5.4, 3.30, 1.62], el: 8.5, night: 0.08, exposure: 1.0, haze: [0.00030, 150, 80, 0.98],
+  { // golden hour: the sun stands a hand above the river
+    Z: [0.34, 0.42, 0.72], T0: [0.52, 0.56, 0.84], M0: [0.86, 0.72, 0.80], H0: [1.02, 0.68, 0.56], T1: [1.45, 1.02, 0.88], M1: [2.60, 1.42, 0.66], H1: [2.80, 1.10, 0.28],
+    G: [5.4, 2.9, 0.95], C0: [0.52, 0.42, 0.50], C1: [3.0, 1.75, 1.05], ground: [0.150, 0.110, 0.085], w: [0.10, 0.75],
+    photo: [0.94, 0.66, 0.62], look: [1.25, 0.045, 0.90, 0], disc: 120, cloud: 0.42, stars: 0, sun: [7.6, 3.75, 1.38], el: SUN_DEG, night: 0.10, exposure: 1.0, haze: [0.00045, 165, 100, 0.985],
   },
   { // dusk: the sun has just gone, the glow stays
-    Z: [0.110, 0.215, 0.430], T0: [0.225, 0.375, 0.650], M0: [0.285, 0.350, 0.520], H0: [0.245, 0.262, 0.350], T1: [0.90, 1.22, 1.85], M1: [2.60, 2.15, 1.75], H1: [1.95, 0.80, 0.30],
-    G: [1.5, 0.75, 0.30], C0: [0.235, 0.245, 0.345], C1: [1.10, 0.60, 0.45], ground: [0.040, 0.040, 0.048], w: [0.05, 0.46],
-    disc: 0, cloud: 0.46, stars: 0, sun: [0, 0, 0], el: -2, night: 0.72, exposure: 1.45, haze: [0.00030, 130, 60, 0.97],
+    Z: [0.095, 0.150, 0.350], T0: [0.175, 0.240, 0.480], M0: [0.270, 0.270, 0.440], H0: [0.300, 0.235, 0.330], T1: [0.62, 0.62, 0.95], M1: [1.90, 1.15, 0.90], H1: [2.05, 0.74, 0.27],
+    G: [1.5, 0.75, 0.30], C0: [0.180, 0.175, 0.280], C1: [1.10, 0.52, 0.42], ground: [0.036, 0.034, 0.042], w: [0.05, 0.46],
+    photo: [0.250, 0.205, 0.285], look: [1.30, 0.085, 0.80, 0], disc: 0, cloud: 0.46, stars: 0, sun: [0, 0, 0], el: -2, night: 0.72, exposure: 1.45, haze: [0.00046, 140, 90, 0.98],
   },
   { // night
     Z: [0.0070, 0.0165, 0.0330], T0: [0.0150, 0.0320, 0.0585], M0: [0.0185, 0.0345, 0.0580], H0: [0.0240, 0.0325, 0.0465], T1: [0.052, 0.115, 0.205], M1: [0.250, 0.270, 0.280], H1: [0.540, 0.300, 0.125],
     G: [0.120, 0.060, 0.022], C0: [0.0165, 0.0260, 0.0410], C1: [0.110, 0.085, 0.080], ground: [0.0080, 0.0085, 0.0105], w: [0.12, 0.62],
-    disc: 0, cloud: 0.48, stars: 1, sun: [0, 0, 0], el: -8, night: 1, exposure: 2.5, haze: [0.00026, 120, 60, 0.96],
+    photo: [0.0170, 0.0225, 0.0370], look: [0.85, 0.32, 0.55, 0], disc: 0, cloud: 0.48, stars: 1, sun: [0, 0, 0], el: -8, night: 1, exposure: 2.5, haze: [0.00034, 120, 80, 0.965],
   },
 ];
 
@@ -38,7 +40,8 @@ export const SKY_PARS = /* glsl */ `
 uniform vec3 uZ, uT0, uM0, uH0, uT1, uM1, uH1, uG, uC0, uC1, uGround, uSkySun;
 uniform vec4 uSkyK;                 // disc intensity, cloud cover, stars, drift time
 uniform vec2 uSkyW;
-uniform sampler2D uNoise;
+uniform sampler2D uNoise, uPhoto;
+uniform vec4 uPhotoC, uPhotoL;          // tint and share · saturation, compression, –, drift time
 vec4 nz(vec2 p){ return texture(uNoise, p); }
 /* thin high cloud: streaks combed along the wind plus a little puffiness; returns (density, relief) */
 vec2 skyCloud(vec2 p, float cover){
@@ -52,7 +55,18 @@ vec2 skyCloud(vec2 p, float cover){
   float den = smoothstep(1.08 - cover, 1.42 - cover, n + .18); den *= den * (3. - 2. * den);
   return vec2(den, clamp((a - nz(q + vec2(.016, .012)).r) * 3.2 + .5, 0., 1.));
 }
-vec3 skyRadiance(vec3 d, float detail){
+/* the photographed sky, sun in the middle of the picture. The clouds travel: two copies are carried along the wind and take turns, so the sun stays where it is */
+vec3 photoAt(vec3 d){
+  float az = atan(d.x, d.z) - atan(uSkySun.x, uSkySun.z), el = asin(clamp(d.y, 0., 1.));
+  vec3 e = textureLod(uPhoto, vec2(.5 - az / 6.2831853, 1. - max(el / 1.5707963, .0015)), 0.).rgb; e = min(e * e, vec3(.985)); return e / (1. - max(e.r, max(e.g, e.b)));
+}
+vec3 skyPhoto(vec3 d){
+  float k = d.y + .20, t = uPhotoL.w / 110.; vec2 f = fract(vec2(t, t + .5)); float w = abs(2. * f.x - 1.); vec2 wind = vec2(.34, .20);
+  vec2 p = d.xz + wind * (f.x - .5) * k, q = d.xz + wind * (f.y - .5) * k; vec3 a = photoAt(normalize(vec3(p.x, d.y + 1e-4, p.y))), b = photoAt(normalize(vec3(q.x, d.y + 1e-4, q.y)));
+  vec3 c = mix(a, b, w); c /= 1. + uPhotoL.y * max(c.r, max(c.g, c.b)); return max(vec3(0.), mix(vec3(dot(c, vec3(.3, .59, .11))), c, uPhotoL.x)) * uPhotoC.rgb;
+}
+vec3 skyRadiance(vec3 d0, float detail){
+  vec3 d = vec3(d0.x, max(d0.y, 0.), d0.z);
   vec2 sxz = normalize(uSkySun.xz); vec2 dxz = d.xz / max(1e-4, length(d.xz));
   float az = dot(dxz, sxz) * .5 + .5, e = max(d.y, 0.);
   float side = smoothstep(uSkyW.x, uSkyW.y, az) * mix(1., .55, smoothstep(.25, .9, e));
@@ -73,13 +87,15 @@ vec3 skyRadiance(vec3 d, float detail){
     float band = smoothstep(.545, .70, s) * smoothstep(.012, .05, d.y) * (1. - smoothstep(.14, .30, d.y));
     col = mix(col, mix(uC0, mix(uC0, uC1, .40), side), band * .62);
   }
+  // the picture brings the clouds, the gradient keeps the colours of the hour: strongest at the horizon, warm towards the sun
+  if (uPhotoC.a > 0.) col = mix(col, skyPhoto(d) * mix(vec3(1.), vec3(1.30, .90, .58), side) + halo * .45, uPhotoC.a * mix(.45, 1., smoothstep(.0, .34, e)));
   if (uSkyK.z > 0. && detail > .5) {
     vec3 sp = d * 190.; vec3 id = floor(sp); float r = hash13(id);
     vec3 o = fract(sp) - .5 - (vec3(hash13(id + 7.), hash13(id + 13.), hash13(id + 19.)) - .5) * .6;
     col += vec3(.75, .85, 1.) * smoothstep(.10, .0, length(o)) * step(.9925, r) * uSkyK.z * smoothstep(.14, .6, d.y) * .30 * fract(r * 971.);
   }
   if (uSkyK.x > 0. && detail > .5) col += vec3(1., .80, .52) * uSkyK.x * smoothstep(.99988, .99996, mu);
-  if (d.y < 0.) col = mix(H + halo * step(-.02, d.y), uGround, smoothstep(0., .10, -d.y));
+  if (d0.y < 0.) col = mix(col, uGround, smoothstep(0., .10, -d0.y));
   return col;
 }
 `;
@@ -130,11 +146,11 @@ const PAINT = [['uZ', 'Z'], ['uT0', 'T0'], ['uM0', 'M0'], ['uH0', 'H0'], ['uT1',
 
 export class Sky {
   constructor(renderer) {
-    this.renderer = renderer;
+    this.renderer = renderer; this.photo = null;
     this.noise = bakeNoise(renderer);
     this.uniforms = {
       ...Object.fromEntries(PAINT.map(([u]) => [u, { value: new THREE.Color() }])), uSkyW: { value: new THREE.Vector2() }, uSkySun: { value: sunDirection() }, uSkyK: { value: new THREE.Vector4() },
-      uNoise: { value: this.noise },
+      uNoise: { value: this.noise }, uPhoto: { value: null }, uPhotoC: { value: new THREE.Vector4() }, uPhotoL: { value: new THREE.Vector4() },
     };
     this.material = new THREE.ShaderMaterial({
       name: 'sky', side: THREE.BackSide, depthWrite: false, depthTest: true, defines: COMMON_DEFINES,
@@ -155,13 +171,15 @@ export class Sky {
     this.env = []; this.probe = new THREE.Vector3(0, 52, 16);
   }
 
+  setPhoto(t) { this.photo = t; this.uniforms.uPhoto.value = t; }
+
   /** paints the state t into the sky uniforms (also used by the captures) */
   setPalette(e, drift = 0) {
     const u = this.uniforms;
-for (const [k, key] of PAINT) u[k].value.setRGB(...e[key]);
+    for (const [k, key] of PAINT) u[k].value.setRGB(...e[key]);
     u.uSkyW.value.set(...e.w);
-    u.uSkySun.value.copy(sunDirection(Math.max(-0.5, e.el) * Math.PI / 180));
-    u.uSkyK.value.set(e.disc, e.cloud, e.stars, drift);
+    u.uSkySun.value.copy(sunDirection(Math.max(0.5, e.el) * Math.PI / 180));
+    u.uSkyK.value.set(e.disc, e.cloud, e.stars, drift); u.uPhotoC.value.set(...e.photo, this.photo ? e.look[2] : 0); u.uPhotoL.value.set(e.look[0], e.look[1], 0, drift);
   }
 
   /** prefiltered environment for each key moment: the sky plus `extra` objects (the city and the river, seen from the tower) */

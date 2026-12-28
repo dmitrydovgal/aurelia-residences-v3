@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HASH } from './glsl.js';
 
 /*
- * Every surface is synthesised on the GPU while the page loads; no image files. A recipe describes one square tile of
+ * Surfaces synthesised on the GPU while the page loads; photographed ones (`photos`, engine/photo.js) take precedence. A recipe describes one square tile of
  * T × T metres: albedo (linear), relief in metres, roughness (0.5 = the material's own value) and occlusion.
  * Two textures come out: map (sRGB albedo, a = mask) and nrm (normal xy, roughness, occlusion).
  */
@@ -189,7 +189,7 @@ export class TexGen {
 
   /** → { map, nrm, tile } */
   get(name) {
-    if (this.cache[name]) return this.cache[name];
+    if (this.cache[name]) return this.cache[name]; if (this.photos?.[name]) return (this.cache[name] = this.photos[name]);
     const [T, size] = RECIPES[name], r = this.renderer, old = r.getRenderTarget();
     const raw = new THREE.WebGLRenderTarget(size, size, { count: 2, type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const out = (srgb) => {

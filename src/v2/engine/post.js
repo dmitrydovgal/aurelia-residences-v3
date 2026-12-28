@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { HASH } from './glsl.js';
 
 /*
- * main (RGBA16F, multisampled, range-compressed) → bloom pyramid → one composite pass: decode, bloom, AgX, grade, vignette, grain.
+ * main (RGBA16F, multisampled, range-compressed) → soft background → bloom pyramid → one composite pass: decode, bloom, AgX, grade, vignette, grain.
+ * The background is a layer of its own at half size: only what lies behind `focus` enters it, so the tower never bleeds into the blurred city.
  */
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const DECODE = 'vec3 dec(vec3 c){ c = clamp(c, 0., .9994); return c / (1. - max(c.r, max(c.g, c.b))); }';
@@ -12,11 +13,12 @@ const pass = (fragmentShader, uniforms, extra = {}) => new THREE.ShaderMaterial(
 });
 
 export class Post {
-  constructor(renderer, { samples = 4, bloomLevels = 6 } = {}) {
+  constructor(renderer, { samples = 4, bloomLevels = 6, blurTaps = 28 } = {}) {
     this.renderer = renderer; this.levels = bloomLevels;
     this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, samples, depthBuffer: true, stencilBuffer: false, generateMipmaps: false });
-    this.main.depthTexture = null;
+    { const d = new THREE.DepthTexture(4, 4, THREE.FloatType); d.format = THREE.DepthFormat; d.minFilter = d.magFilter = THREE.NearestFilter; this.main.depthTexture = d; }
     const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    this.farA = new THREE.WebGLRenderTarget(4, 4, opt); this.farB = new THREE.WebGLRenderTarget(4, 4, opt); this.focus = { from: 200, to: 1200, size: 0.62 };
     this.down = Array.from({ length: bloomLevels }, () => new THREE.WebGLRenderTarget(4, 4, opt));
     this.up = Array.from({ length: bloomLevels - 1 }, () => new THREE.WebGLRenderTarget(4, 4, opt));
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -42,13 +44,22 @@ export class Post {
         gl_FragColor = vec4(mix(texture2D(uB, vUv).rgb, s / 16., uW), 1.); }`,
     { uT: { value: null }, uB: { value: null }, uPx: { value: new THREE.Vector2() }, uW: { value: 0.6 } });
 
+    const LENS = `uniform sampler2D uDepth; uniform vec3 uLensZ; uniform vec3 uFocus; float distAt(vec2 uv){ float d = textureLod(uDepth, uv, 0.).r; return uLensZ.y / max(1e-7, (uLensZ.z > .5 ? d : d * 2. - 1.) + uLensZ.x); }
+      float coc(float z){ float a = clamp((1. / uFocus.x - 1. / max(z, 1.)) / (1. / uFocus.x - 1. / uFocus.y), 0., 1.); return a * uFocus.z; }`;
+    this.lens = { uDepth: { value: this.main.depthTexture }, uLensZ: { value: new THREE.Vector3() }, uFocus: { value: new THREE.Vector3(200, 1200, 1) } };
+    this.mFar = pass(`varying vec2 vUv; uniform sampler2D uT; uniform vec2 uPx; ${DECODE} ${LENS}
+      void main(){ vec4 s = vec4(0.); for (int i = 0; i < 4; i++) { vec2 uv = vUv + (vec2(i & 1, i >> 1) - .5) * uPx; float k = step(.001, coc(distAt(uv))) + 1e-4; s += vec4(min(dec(textureLod(uT, uv, 0.).rgb), vec3(14.)), 1.) * k; } gl_FragColor = s * .25; }`, { uT: { value: null }, uPx: { value: new THREE.Vector2() }, ...this.lens });
+    this.mBlur = pass(`varying vec2 vUv; uniform sampler2D uT; uniform vec2 uPx; uniform float uR; ${HASH} ${LENS}
+      void main(){ float c = coc(distAt(vUv)); vec4 s = textureLod(uT, vUv, 0.); if (c < .002) { gl_FragColor = s; return; } float R = uR * c, a = hash12(gl_FragCoord.xy) * 6.2831853;
+        for (int i = 0; i < ${blurTaps}; i++) { float r = sqrt((float(i) + .5) / float(${blurTaps})) * R, t = a + float(i) * 2.3999632; s += textureLod(uT, vUv + vec2(cos(t), sin(t)) * r * uPx, 0.); } gl_FragColor = s / float(${blurTaps + 1}); }`, { uT: { value: null }, uPx: { value: new THREE.Vector2() }, uR: { value: 5 }, ...this.lens });
     this.grade = {
+      uFar: { value: null }, uFarPx: { value: new THREE.Vector2() }, ...this.lens,
       uScene: { value: null }, uBloom: { value: null }, uBloomK: { value: 0.055 }, uTimeP: { value: 0 }, uAspect: { value: 1.6 },
       uGrain: { value: 0.018 }, uVig: { value: 0.30 }, uGain: { value: 1.0 }, uSat: { value: 1.26 }, uWB: { value: new THREE.Color(1, 1, 1) }, uContrast: { value: 1.28 },
       uTintLo: { value: new THREE.Color(0.985, 0.995, 1.03) }, uTintHi: { value: new THREE.Color(1.03, 1.0, 0.955) },
       uFade: { value: 0 }, uFadeCol: { value: new THREE.Color(0.0044, 0.0037, 0.0030) }, uPxP: { value: new THREE.Vector2() }, uSharp: { value: 0.18 },
     };
-    this.mOut = pass(`varying vec2 vUv; ${HASH} ${DECODE}
+    this.mOut = pass(`varying vec2 vUv; ${HASH} ${DECODE} ${LENS} uniform sampler2D uFar; uniform vec2 uFarPx;
       uniform sampler2D uScene, uBloom; uniform float uBloomK, uTimeP, uAspect, uGrain, uVig, uGain, uSat, uContrast, uFade, uSharp; uniform vec3 uTintLo, uTintHi, uFadeCol, uWB; uniform vec2 uPxP;
       // AgX (Troy Sobotka), polynomial fit by Benjamin Wrensch
       vec3 agxCurve(vec3 x){ vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232; }
@@ -72,6 +83,7 @@ export class Post {
         vec3 nb = texture2D(uScene, vUv + vec2(uPxP.x, 0.)).rgb + texture2D(uScene, vUv - vec2(uPxP.x, 0.)).rgb + texture2D(uScene, vUv + vec2(0., uPxP.y)).rgb + texture2D(uScene, vUv - vec2(0., uPxP.y)).rgb;
         raw = clamp(raw + (raw - nb * .25) * uSharp, min(raw, nb * .25) * .85, max(raw, nb * .25) * 1.08);
         vec3 c = dec(raw);
+        { float z = distAt(vUv), k = smoothstep(.0, .22, coc(z)); if (k > 0.) { vec4 f = texture2D(uFar, vUv) * 2.; for (int i = 0; i < 4; i++) f += texture2D(uFar, vUv + (vec2(i & 1, i >> 1) - .5) * 1.6 * uFarPx); if (f.a > .02) c = mix(c, f.rgb / f.a, k); } }
         c = mix(c, texture2D(uBloom, vUv).rgb, uBloomK);
         c *= uWB;                                                                 // the camera's white balance
         vec2 q = (vUv - .5) * vec2(min(uAspect, 1.9), 1.);
@@ -87,7 +99,7 @@ export class Post {
   }
 
   setSize(w, h) {
-    this.main.setSize(w, h);
+    this.main.setSize(w, h); { const x = Math.max(2, w >> 1), y = Math.max(2, h >> 1); this.farA.setSize(x, y); this.farB.setSize(x, y); this.grade.uFarPx.value.set(1 / x, 1 / y); }
     let x = w, y = h;
     this.down.forEach((t, i) => { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); t.setSize(x, y); if (this.up[i]) this.up[i].setSize(x, y); });
     this.grade.uAspect.value = w / h; this.grade.uPxP.value.set(1 / w, 1 / h);
@@ -98,8 +110,10 @@ export class Post {
   }
 
   /** resolve happens when the renderer leaves `main`; writes the finished picture into `target` (null = canvas) */
-  finish(target, time) {
+  finish(target, time, camera) {
     const { mDown, mUp, down, up } = this;
+    { const { mFar, mBlur, farA, farB, main, focus, lens } = this, P = camera.projectionMatrix.elements; lens.uLensZ.value.set(P[10], P[14], camera._reversedDepth ? 1 : 0); lens.uFocus.value.set(focus.from, focus.to, focus.size);
+      mFar.uniforms.uT.value = main.texture; mFar.uniforms.uPx.value.set(1 / main.width, 1 / main.height); this.#draw(mFar, farA); mBlur.uniforms.uT.value = farA.texture; mBlur.uniforms.uPx.value.set(1 / farA.width, 1 / farA.height); mBlur.uniforms.uR.value = farA.height * 0.0085; this.#draw(mBlur, farB); this.grade.uFar.value = farB.texture; }
     let src = this.main;
     down.forEach((t, i) => {
       mDown.uniforms.uT.value = src.texture; mDown.uniforms.uPx.value.set(1 / src.width, 1 / src.height); mDown.uniforms.uFirst.value = i === 0 ? 1 : 0;

@@ -67,7 +67,7 @@ function carGeometry(t) {
 }
 
 const SURFACE = (t) => { const f = (v) => v.toFixed(3), { L, W, axle } = t; return `{
-  float k = vTint.a; vec3 paint = vInst.rgb; float night = smoothstep(.2, .7, uNight), drive = vInst.w;
+  float k = vTint.a; vec3 paint = vInst.rgb; float night = mix(.42, 1., smoothstep(.2, .7, uNight)), drive = vInst.w; // everybody drives with the lamps on, they only seem dimmer in the sun
   if (k > .9) { vec3 q = vL; float x = vUv.x, e = vUv.y, az = abs(q.z), w = max(fwidth(q.y), fwidth(q.x)) + 1e-4, we = fwidth(e) + 1e-4, up = step(.5, vTint.r); alb = paint; rgh = .20; f0d = .05; float glass = 0., dark = 0., lampH = 0., lampT = 0., plate = 0., chrome = 0.;
     #define IN(v, a, b, s) (smoothstep(-(s), (s), (v) - (a)) * smoothstep(-(s), (s), (b) - (v)))
     if (up > .5) {
@@ -115,8 +115,8 @@ export function buildCars(engine) {
   for (let x = -300; x < 300; x += 7.6) if (near(Math.abs(x), GRID.x0, GRID.dx) > 13) park(x, 27.05, 0, Math.abs(x) < 24 ? 0.27 : 0.14);
   // moving: everybody in a lane keeps the same speed, so nobody drives through anybody
   const lane = (axis, at, dir, speed, from, to, n) => { const step = (to - from) / n; for (let i = 0; i < n; i++) { const taxi = r.chance(0.22), k = taxi ? 'saloon' : kind(); list[k].move.push({ axis, at, dir, speed, from, to, p: from + step * (i + r.range(0.1, 0.75)), paint: taxi ? TAXI : r.pick(PAINT) }); } };
-  lane('x', 36.1, 1, 11.5, -620, 620, 4); lane('x', 39.6, 1, 9.5, -620, 620, 3); lane('x', 31.9, -1, 11, -620, 620, 4);
-  for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) for (const d of [-1, 1]) lane('z', sx * (GRID.x0 + GRID.dx * i) - d * 1.6, d, r.range(7, 9.5), -600, 21, i ? 1 : 2);
+  lane('x', 36.1, 1, 11.5, -620, 620, 9); lane('x', 39.6, 1, 9.5, -620, 620, 7); lane('x', 31.9, -1, 11, -620, 620, 9);
+  for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) for (const d of [-1, 1]) lane('z', sx * (GRID.x0 + GRID.dx * i) - d * 1.6, d, r.range(7, 9.5), -600, 21, i ? 3 : 5);
 
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new V3(0, 1, 0), S = new V3(1, 1, 1), T = new V3(), put = (m, i, x, z, ry, y = 0.012) => m.setMatrixAt(i, M.compose(T.set(x, y, z), Q.setFromAxisAngle(UP, ry), S)), turn = (q) => (q.axis === 'x' ? (q.dir > 0 ? 0 : Math.PI) : q.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
   const all = [], sets = [];
@@ -129,12 +129,12 @@ export function buildCars(engine) {
   /* the soft dark patch under every car, and the light its headlamps throw on the road */
   const flat = (x0, x1, w) => { const g = new Geo().setBake(0); g.face(new V3(x0, 0, w), new V3(x1, 0, w), new V3(x1, 0, -w), new V3(x0, 0, -w), { uv: [0, -1, 1, 1] }); return g.build(); };
   const shade = new THREE.InstancedMesh(flat(-2.75, 2.75, 1.32), pbr({ name: 'car-shade', transparent: true, depthWrite: false, polygonOffset: 3, rough: 1, surface: 'vec2 q = abs(vec2(vUv.x * 2. - 1., vUv.y)); alpha = .78 * smoothstep(1., .62, q.y) * smoothstep(1., .80, q.x);', lit: 'col = vec3(0.);' }), all.length); shade.frustumCulled = false; shade.renderOrder = 1; shade.name = 'car-shade';
-  const moving = sets.flatMap((s) => s.move), beam = new THREE.InstancedMesh(flat(2.3, 17, 3.2), pbr({ name: 'car-beam', transparent: true, depthWrite: false, polygonOffset: 3, rough: 1, surface: 'float n = smoothstep(.35, .8, uNight); alpha = .34 * n * smoothstep(0., .12, vUv.x) * pow(1. - vUv.x, 1.6) * smoothstep(1., .15, abs(vUv.y) / (.35 + .65 * vUv.x));', lit: 'col = vec3(1.0, .90, .70) * .95;' }), Math.max(1, moving.length)); beam.frustumCulled = false; beam.renderOrder = 1; beam.name = 'car-beam';
+  const moving = sets.flatMap((s) => s.move), beam = new THREE.InstancedMesh(flat(2.3, 17, 3.2), pbr({ name: 'car-beam', transparent: true, depthWrite: false, polygonOffset: 3, rough: 1, surface: 'float n = mix(.16, 1., smoothstep(.2, .8, uNight)); alpha = .34 * n * smoothstep(0., .12, vUv.x) * pow(max(0., 1. - vUv.x), 1.6) * smoothstep(1., .15, abs(vUv.y) / (.35 + .65 * vUv.x));', lit: 'col = vec3(1.0, .90, .70) * .95;' }), Math.max(1, moving.length)); beam.frustumCulled = false; beam.renderOrder = 1; beam.name = 'car-beam';
   all.forEach((q, i) => put(shade, i, q.x || 0, q.z || 0, q.ry || 0, 0.02)); group.add(shade, beam);
   const drive = (dt) => {
     let b = 0; for (const { m, move, first, shade: s0 } of sets) { move.forEach((q, i) => { q.p += q.speed * q.dir * dt; if (q.p > q.to) q.p -= q.to - q.from; else if (q.p < q.from) q.p += q.to - q.from; const x = q.axis === 'x' ? q.p : q.at, z = q.axis === 'x' ? q.at : q.p, a = turn(q); put(m, first + i, x, z, a); put(shade, s0 + i, x, z, a, 0.02); put(beam, b++, x, z, a, 0.024); });
       if (move.length) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(first * 16, move.length * 16); m.instanceMatrix.needsUpdate = true; } }
-    shade.instanceMatrix.needsUpdate = beam.instanceMatrix.needsUpdate = true; beam.visible = engine.evening > 0.6;
+    shade.instanceMatrix.needsUpdate = beam.instanceMatrix.needsUpdate = true;
   };
   drive(0); engine.onUpdate((dt) => { if (group.visible) drive(dt); }); group.userData.count = { still: all.length - moving.length, moving: moving.length }; return group;
 }

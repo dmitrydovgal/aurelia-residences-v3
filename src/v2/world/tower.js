@@ -84,29 +84,33 @@ export function balustrade(run, bags, { base = 0.05, top = 1.12, inset = 0.066 }
   bags.rail.setBake(0.8, 0.1, 0.1).sweep(R, rail);
 }
 
+/** cast bronze with upright flutes, 9 cm apart; from afar only their mean brightness is left */
+const BRONZE = { color: [0.235, 0.150, 0.082], rough: 0.36, metal: 0.92, bump: 0.6,
+  surface: '{ float x = fract(vUv.x / .09) - .5, w = fwidth(vUv.x) / .09, k = 1. - smoothstep(.15, .6, w); tn.x += x * 1.5 * k; ao *= mix(.86, 1. - .55 * smoothstep(.34, .5, abs(x)), k); alb *= .88 + .24 * vnoise(vUv * vec2(3., .8) + 7.); }' };
+
 export const BAGS = ['stone', 'soffit', 'paver', 'frame', 'panel', 'glass', 'clear', 'rail'];
 
 export function towerMaterials(tex, sky, rooms) {
   const lime = tex.get('limestone');
   const glowPars = 'uniform float uFloorGlow[24];';
   // a light line in the shadow gap at the foot of the edge: comes on with the lamps and flares on the floor under the pointer
-  const edgeLight = `{ int f = int(vInst.x + .5); float g = uFloorGlow[f], y = vWp.y - (19.4 + (vInst.x - 5.) * 3.6); float k = smoothstep(-.36, -.60, y) * step(y, .0);
-      emi += vec3(1.9, 1.08, .46) * g * (k * 2.2 + .62 * smoothstep(-.75, .25, y)); }`;
-  const soffitLight = `{ int f = int(vInst.x - .5); float g = f >= 0 ? uFloorGlow[f] : 0.; emi += alb * vec3(1.9, 1.1, .5) * g * (1.6 + 1.8 * vBake.z); }`;
+  const edgeLight = `{ int f = int(vInst.x + .5); float g = uFloorGlow[f], y = vWp.y - (19.4 + (vInst.x - 5.) * 3.6); float k = smoothstep(-.36, -.60, y) * step(y, .0), ev = smoothstep(.12, .75, uNight + .10 * (1. - exp(-uTime / 80.)));
+      emi += vec3(1.9, 1.08, .46) * (g * (k * 2.2 + .62 * smoothstep(-.75, .25, y)) + ev * .34 * smoothstep(-.50, -.60, y) * step(y, -.50)); }`;
+  const soffitLight = `{ int f = int(vInst.x - .5); float g = f >= 0 ? uFloorGlow[f] : 0.; float ev = smoothstep(.12, .75, uNight + .10 * (1. - exp(-uTime / 80.))); emi += alb * vec3(1.9, 1.1, .5) * (g * (1.6 + 1.8 * vBake.z) + ev * .55 * smoothstep(.40, .62, vBake.y)); }`;
   const floorLight = `{ float g = uFloorGlow[int(vInst.x + .5)]; emi += alb * vec3(1.9, 1.1, .5) * g * (.25 + vBake.z * 1.5); }`;
   return {
     stone: stone(lime, { inst: true, joint: [2.4, 60], jointW: 0.014, rough: 0.60, pars: glowPars, surface: edgeLight, name: 'fascia' }),
-    soffit: stone(lime, { inst: true, joint: [2.4, 1.2], jointW: 0.010, rough: 0.62, dirt: 0, pars: glowPars, surface: soffitLight, name: 'soffit' }),
+    soffit: stone(tex.get('oak'), { inst: true, joint: [0.14, 2.8], jointW: 0.010, color: [0.92, 0.74, 0.56], rough: 0.50, dirt: 0, pars: glowPars, surface: soffitLight, name: 'soffit' }),
     paver: stone(tex.get('floorstone'), { inst: true, joint: [1.2, 0.6], jointW: 0.008, rough: 0.52, dirt: 0, pars: glowPars, surface: floorLight, name: 'paver' }),
-    frame: pbr({ name: 'frame', color: [0.030, 0.0255, 0.0215], rough: 0.42, metal: 0.55, f0: 0.05, defines: { INST: 1 }, surface: 'alb *= .9 + .2 * hash12(floor(vWp.xz * 3.));' }),
-    panel: pbr({ name: 'panel', color: [0.034, 0.033, 0.034], rough: 0.34, metal: 0.45, map: tex.get('brushed'), bump: 0.6, defines: { INST: 1 } }),
+    frame: pbr({ name: 'frame', color: [0.118, 0.078, 0.046], rough: 0.36, metal: 0.85, f0: 0.05, defines: { INST: 1 }, surface: 'alb *= .9 + .2 * hash12(floor(vWp.xz * 3.));' }),
+    panel: pbr({ name: 'panel', ...BRONZE, map: tex.get('brushed'), defines: { INST: 1 } }),
     glass: facadeGlass({ rooms, noise: sky.noise }),
     clear: clearGlass({ inst: true }),
-    rail: pbr({ name: 'rail', color: [0.20, 0.175, 0.145], rough: 0.32, metal: 1, defines: { INST: 1 } }),
+    rail: pbr({ name: 'rail', color: [0.36, 0.245, 0.140], rough: 0.30, metal: 1, defines: { INST: 1 } }),
     // the same three metals for parts that are not instanced
-    frameStatic: pbr({ name: 'frame-static', color: [0.030, 0.0255, 0.0215], rough: 0.42, metal: 0.55, f0: 0.05, surface: 'alb *= .9 + .2 * hash12(floor(vWp.xz * 3.));' }),
-    panelStatic: pbr({ name: 'panel-static', color: [0.034, 0.033, 0.034], rough: 0.34, metal: 0.45, map: tex.get('brushed'), bump: 0.6 }),
-    railStatic: pbr({ name: 'rail-static', color: [0.20, 0.175, 0.145], rough: 0.32, metal: 1 }),
+    frameStatic: pbr({ name: 'frame-static', color: [0.118, 0.078, 0.046], rough: 0.36, metal: 0.85, f0: 0.05, surface: 'alb *= .9 + .2 * hash12(floor(vWp.xz * 3.));' }),
+    panelStatic: pbr({ name: 'panel-static', ...BRONZE, map: tex.get('brushed') }),
+    railStatic: pbr({ name: 'rail-static', color: [0.36, 0.245, 0.140], rough: 0.30, metal: 1 }),
   };
 }
 
