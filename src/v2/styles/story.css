@@ -31,8 +31,10 @@ html.is-locked .stage { touch-action: none; }
 .chapter--c { left: 50%; top: 28%; width: min(78rem, 92vw); max-width: none; text-align: center; translate: -50% -50%; }
 .chapter--c .chapter__eyebrow { justify-content: center; }
 .chapter--c h1 { padding-left: var(--ls-display); font-size: clamp(2.2rem, 5.4vw, 5.6rem); line-height: 1.06; }
-.chapter--c .chapter__text { margin: 24px auto 0; max-width: 62ch; }
-.chapter--c::before { inset: -60vh -50vw -16vh; background: linear-gradient(180deg, rgba(30, 24, 19, 0.52), rgba(30, 24, 19, 0.40) 62%, transparent); }
+.chapter--c h1 { text-shadow: 0 1px 3px rgba(60, 28, 12, 0.35), 0 2px 34px rgba(60, 28, 12, 0.6); }
+.chapter--c .chapter__text { margin: 24px auto 0; max-width: 62ch; color: var(--ivory); text-shadow: 0 1px 3px rgba(60, 28, 12, 0.5), 0 1px 18px rgba(60, 28, 12, 0.8); }
+/* warm and only behind the words: a grey veil across the whole sky put out the sunset and the sun with it */
+.chapter--c::before { inset: -17vh 0 -13vh; background: radial-gradient(50% 50% at 50% 50%, rgba(74, 38, 20, 0.62), rgba(74, 38, 20, 0.50) 42%, rgba(74, 38, 20, 0.20) 74%, transparent); }
 .chapter--bl { left: var(--pad); bottom: 12vh; }
 .chapter--br { right: calc(var(--pad) + 150px); bottom: 11vh; text-align: right; }
 .chapter--br .chapter__eyebrow { justify-content: flex-end; }
