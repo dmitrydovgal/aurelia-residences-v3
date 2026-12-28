@@ -39,8 +39,10 @@ export class Engine {
   onUpdate(f) { this.updates.push(f); return f; }
   onPrepass(f) { this.prepasses.push(f); return f; }
 
-  resize(w, h) {
-    this.css = [w, h];
+  /** a new size wipes the canvas, so while the pictures run it waits for the next frame and is drawn over at once; between two frames it would show as a black flash */
+  resize(w, h) { this.css = [w, h]; if (this.running && !this.paused) this.resized = true; else this.#fit(); }
+  #fit() {
+    this.resized = false; const [w, h] = this.css;
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr) * this.scale;
     const x = Math.max(2, Math.round(w * dpr)), y = Math.max(2, Math.round(h * dpr));
     if (x === this.size.x && y === this.size.y) return;
@@ -79,6 +81,7 @@ export class Engine {
   }
 
   frame(dt) {
+    if (this.resized) this.#fit();
     this.time += dt;
     for (const f of this.updates) f(dt, this);
     this.renderer.info.reset();
@@ -94,7 +97,7 @@ export class Engine {
       const ms = now - last; last = now;
       if (this.paused) return;
       this.frame(Math.min(0.05, ms / 1000));
-      if (this.governor.push(ms)) { this.scale = this.governor.scale; this.resize(...this.css); }
+      if (this.governor.push(ms)) { this.scale = this.governor.scale; this.resized = true; }
     };
     this.raf = requestAnimationFrame(tick);
   }
